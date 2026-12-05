@@ -266,7 +266,8 @@ footer{
   地理：Natural Earth<br>
   歴史：地域別データベース<br>
   初期年代：西暦1500年<br>
-  政治境界：世界規模データ<br>参照スナップショット：1502年
+  政治境界：世界規模データ<br>参照スナップショット：1502年<br>
+   出典：<a href="https://github.com/ucmerced-giscenter/cliopatria" target="_blank" rel="noopener">Cliopatria v1.2 / CC BY 4.0</a>
  </div>
 </aside>
 
@@ -869,7 +870,7 @@ async function loadWorldPolities1500(){
    labelLon:Number.isFinite(centroid[0])?centroid[0]:0,
    labelLat:Number.isFinite(centroid[1])?centroid[1]:0,
    info:"1502年の政治境界スナップショットを、1500年の初期状態として近似表示しています。"+
-    "\\n\\n境界は歴史地図・史料に基づく再構成であり、前近代の支配範囲や辺境には不確実性があります。"
+    "\n\n境界は歴史地図・史料に基づく再構成であり、前近代の支配範囲や辺境には不確実性があります。"
   };
  });
  if(!worldPolities1500.length)throw new Error("1502年の政治組織が見つかりませんでした");
