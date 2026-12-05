@@ -1,0 +1,1585 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>WORLD DOMINION 0.6.8</title>
+
+<link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
+<link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
+
+<style>
+:root{
+ --bg:#101b25;
+ --panel:#192b37;
+ --panel2:#263e4c;
+ --line:#405461;
+ --text:#e9f0f2;
+ --muted:#9eb2bb;
+ --gold:#d6b36a;
+ --left-open-width:190px;
+ --right-open-width:270px;
+}
+*{box-sizing:border-box}
+html,body{width:100%;height:100%;margin:0}
+body{
+ background:var(--bg);color:var(--text);
+ font-family:system-ui,-apple-system,sans-serif;
+ overflow:hidden;display:flex;flex-direction:column;
+}
+header{
+ height:55px;min-height:55px;padding:0 18px;
+ background:#182936;border-bottom:1px solid var(--line);
+ display:flex;align-items:center;justify-content:space-between;gap:12px;
+}
+.brand{font-weight:800;letter-spacing:.13em;white-space:nowrap}
+.brand span{color:var(--gold)}
+header>div:nth-child(2){text-align:center}
+#date{white-space:nowrap}
+
+main{
+ position:relative;flex:1;min-height:0;min-width:0;
+ display:grid;
+ grid-template-columns:
+  var(--left-col,var(--left-open-width))
+  minmax(0,1fr)
+  var(--right-col,var(--right-open-width));
+ grid-template-areas:"left map right";
+ gap:8px;padding:8px;
+ transition:grid-template-columns .22s ease;
+}
+.left-panel{grid-area:left}
+#mapbox{grid-area:map}
+.right-panel{grid-area:right}
+.panel{
+ background:var(--panel);border:1px solid var(--line);
+ border-radius:8px;padding:13px;overflow:auto;
+ min-width:0;min-height:0;
+}
+.left-collapsed .left-panel,
+.right-collapsed .right-panel{display:none}
+main.left-collapsed{--left-col:0px}
+main.right-collapsed{--right-col:0px}
+
+.section{
+ color:var(--muted);font-size:11px;
+ letter-spacing:.12em;margin:17px 0 7px;
+}
+button,select{
+ background:var(--panel2);color:var(--text);
+ border:1px solid var(--line);border-radius:6px;
+ padding:9px;cursor:pointer;
+}
+button:hover,button.active{
+ background:#655536;border-color:var(--gold);
+}
+.nav{display:block;width:100%;text-align:left;margin:4px 0}
+
+#mapbox{
+ position:relative;background:#092333;
+ border:1px solid var(--line);border-radius:8px;
+ overflow:hidden;min-width:0;min-height:0;
+}
+#world{
+ width:100%;height:100%;display:block;
+ cursor:grab;touch-action:none;
+}
+
+/* 拡大縮小してもSVGの線幅を一定にする */
+#world path,
+#world circle,
+#world line,
+#world polyline,
+#world polygon,
+#world text{
+ vector-effect:non-scaling-stroke;
+}
+
+#world:active{cursor:grabbing}
+.terrain-toggle{
+ position:absolute;left:12px;top:62px;z-index:12;
+ min-width:112px;font-size:11px;padding:8px 10px;
+ background:#182936ed;border-color:#71818a;
+ box-shadow:0 2px 8px #0005;
+}
+.terrain-toggle.active{
+ background:#6b6241;border-color:#d6b36a;color:#fff4d4;
+}
+.terrain-note{
+ position:absolute;left:12px;top:105px;z-index:11;
+ background:#142b38e8;border:1px solid var(--line);
+ border-radius:5px;padding:6px 8px;font-size:10px;
+ color:#c4d1d3;pointer-events:none;display:none;
+}
+#mapbox.terrain-mode .terrain-note{display:block}
+#mapbox.terrain-mode .legend{opacity:.78}
+
+.maplabel{
+ position:absolute;top:12px;left:58px;
+ background:#142b38e8;padding:8px 11px;
+ border-radius:6px;font-size:12px;
+ pointer-events:none;z-index:10;
+}
+.sidebar-toggle{
+ position:absolute;top:18px;z-index:50;
+ width:38px;height:38px;padding:0;
+ display:flex;align-items:center;justify-content:center;
+ font-size:17px;background:#182936ed;
+ border:1px solid #71818a;box-shadow:0 2px 8px #0005;
+}
+#toggleLeft{left:calc(var(--left-col,var(--left-open-width)) + 16px)}
+#toggleRight{right:calc(var(--right-col,var(--right-open-width)) + 16px)}
+.sidebar-toggle:hover{background:#655536}
+
+.mapcontrols{
+ position:absolute;right:12px;bottom:12px;
+ display:grid;gap:5px;z-index:10;
+}
+.mapcontrols button{width:42px;font-size:17px}
+
+.legend{
+ position:absolute;left:12px;bottom:12px;
+ background:#142b38e8;border:1px solid var(--line);
+ padding:8px 10px;border-radius:6px;
+ font-size:11px;color:var(--muted);
+ pointer-events:none;z-index:10;line-height:1.7;
+}
+.map-label{
+ paint-order:stroke;stroke:#10212a;
+ stroke-width:3px;stroke-linejoin:round;
+ font-family:system-ui,-apple-system,sans-serif;
+ font-weight:600;
+}
+#info{color:#bdcbd0;font-size:13px;line-height:1.75;white-space:pre-line}
+#name{font-size:19px;margin:8px 0}
+.stat{
+ display:flex;justify-content:space-between;gap:8px;
+ border-bottom:1px solid #344954;padding:8px 0;font-size:12px;
+}
+.stat span{color:var(--muted)}
+.stat b{text-align:right}
+
+footer{
+ height:66px;min-height:66px;
+ background:#182936;border-top:1px solid var(--line);
+ display:flex;align-items:center;gap:12px;padding:0 18px;
+}
+#year{color:var(--gold);font-weight:bold;min-width:110px}
+#speed{width:auto}
+.founding-mode #world{cursor:crosshair}
+.founding-modal{position:fixed;inset:0;z-index:1000;background:#07131dcc;display:flex;align-items:center;justify-content:center;padding:18px}
+.founding-modal[hidden]{display:none}
+.founding-card{width:min(420px,100%);background:#192b37;border:1px solid #647985;border-radius:12px;padding:20px;box-shadow:0 16px 50px #0009}
+.founding-card h2{margin:0 0 8px;font-size:19px}
+.founding-card p{color:var(--muted);font-size:12px;line-height:1.6;margin:0 0 16px}
+.founding-card label{display:block;font-size:12px;color:var(--muted);margin:12px 0 6px}
+.founding-card input{width:100%;background:#10212b;color:var(--text);border:1px solid var(--line);border-radius:6px;padding:10px}
+.founding-card input[type=color]{height:42px;padding:4px}
+.founding-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
+.founding-actions button.primary{background:#655536;border-color:var(--gold)}
+
+.city-point{cursor:pointer}
+.culture-area{cursor:pointer}
+.trade-route{
+ fill:none;stroke:#e3bd71;stroke-width:2.1;
+ stroke-dasharray:7 5;opacity:.8;pointer-events:stroke;
+}
+.region-area{
+ fill:#8ea9b1;fill-opacity:.13;
+ stroke:#b5d0d7;stroke-width:1.2;
+ stroke-dasharray:5 5;cursor:pointer;
+}
+.polity-area{cursor:pointer}
+.polity-core{
+ stroke-width:1.3;
+ stroke-dasharray:5 3;
+ cursor:pointer;
+}
+.polity-label{
+ font-size:12px;
+ font-weight:700;
+ fill:#fff0c6;
+ paint-order:stroke;
+ stroke:#172832;
+ stroke-width:3.5px;
+ stroke-linejoin:round;
+ pointer-events:none;
+}
+
+@media(max-width:1100px){
+ :root{--left-open-width:145px;--right-open-width:230px}
+}
+@media(max-width:850px){
+ :root{--left-open-width:125px;--right-open-width:205px}
+ .panel{padding:9px}
+ .nav{font-size:12px;padding:8px 5px}
+ .legend{display:none}
+ header{padding:0 10px}
+ header>div:nth-child(2){font-size:10px}
+ footer{gap:7px;padding:0 10px}
+}
+@media(max-width:650px){
+ :root{--left-open-width:110px;--right-open-width:185px}
+ header>div:nth-child(2){display:none}
+ footer{gap:5px;padding:0 7px}
+ #year{min-width:85px;font-size:12px}
+ .sidebar-toggle{top:10px}
+}
+</style>
+</head>
+
+<body>
+<header>
+ <div class="brand">WORLD <span>DOMINION</span></div>
+ <div style="font-size:12px;color:var(--muted)">
+  Prototype 0.6.8 · Historical World Engine
+ </div>
+ <div id="date">紀元前3000年</div>
+</header>
+
+<main id="main">
+
+<aside class="panel left-panel">
+ <div class="section">WORLD VIEW</div>
+ <button class="nav active" data-layer="physical">🌍 自然地理</button>
+ <button class="nav" data-layer="political">▦ 政治</button>
+ <button class="nav" data-layer="culture">◉ 文化</button>
+ <button class="nav" data-layer="population">♟ 居住・人口</button>
+
+ <div class="section">HISTORICAL LAYERS</div>
+ <button class="nav active" data-history="all">すべて表示</button>
+ <button class="nav" data-history="cultures">文化圏</button>
+ <button class="nav" data-history="cities">都市・集落</button>
+ <button class="nav" data-history="settlements">居住地域</button>
+ <button class="nav" data-history="politics">政治組織</button>
+ <button class="nav" data-history="trade">交易網</button>
+ <button class="nav" data-history="none">非表示</button>
+
+ <div class="section">MAP CONTROL</div>
+ <button class="nav" id="reset">全世界を表示</button>
+ <button class="nav" id="zoomIn">＋ 拡大</button>
+ <button class="nav" id="zoomOut">－ 縮小</button>
+ <button class="nav" id="createNation">＋ 好きな場所に建国</button>
+
+ <div class="section">DATABASE</div>
+ <div style="font-size:11px;color:var(--muted);line-height:1.8">
+  地理：Natural Earth<br>
+  歴史：地域別データベース<br>
+  初期年代：紀元前3000年<br>
+  登録地域：メソポタミア
+ </div>
+</aside>
+
+<section id="mapbox">
+ <div class="maplabel" id="maplabel">世界地図 · 読み込み中</div>
+ <svg id="world"></svg>
+ <button id="terrainToggle" class="terrain-toggle" type="button">⛰ 地形表示：OFF</button>
+ <div class="terrain-note">地形表現 · Esri World Terrain Base</div>
+ <div class="legend">
+  <span style="color:#f2dfaa">●</span> 都市・集落<br>
+  <span style="color:#e5c47d">●</span> 文化圏<br>
+  <span style="color:#e3bd71">┄</span> 交易ネットワーク<br>
+  <span style="color:#a5c1c8">┄</span> 居住地域<br>
+  <span style="color:#e8a66f">▰</span> 政治的勢力圏
+ </div>
+ <div class="mapcontrols">
+  <button id="plus">＋</button>
+  <button id="minus">－</button>
+ </div>
+</section>
+
+<aside class="panel right-panel">
+ <div class="section">SELECTED OBJECT</div>
+ <h2 id="name">世界地図</h2>
+ <div class="stat"><span>対象</span><b id="kind">地球全体</b></div>
+ <div class="stat"><span>年代</span><b id="selectedYear">紀元前3000年</b></div>
+ <div class="stat"><span>地域</span><b id="selectedRegion">全世界</b></div>
+
+ <div class="section">DETAILS</div>
+ <div id="info">地図上の都市・文化圏・地域をクリックすると詳細が表示されます。</div>
+
+ <div class="section">SYSTEM STATUS</div>
+ <div id="status" style="font-size:11px;color:var(--muted)">初期化中</div>
+</aside>
+
+<button class="sidebar-toggle" id="toggleLeft"
+ title="左メニューを開閉" aria-label="左メニューを開閉">‹</button>
+<button class="sidebar-toggle" id="toggleRight"
+ title="情報パネルを開閉" aria-label="情報パネルを開閉">›</button>
+</main>
+
+<div id="foundingModal" class="founding-modal" hidden>
+ <form id="foundingForm" class="founding-card">
+  <h2>新しい国家を建国</h2>
+  <p id="foundingLocationText">選択地点</p>
+  <label for="nationName">国家名</label>
+  <input id="nationName" maxlength="40" required placeholder="例：新興王国">
+  <label for="nationColor">国家カラー</label>
+  <input id="nationColor" type="color" value="#d6a34a">
+  <div class="founding-actions">
+   <button type="button" id="cancelFounding">キャンセル</button>
+   <button type="submit" class="primary">建国する</button>
+  </div>
+ </form>
+</div>
+
+<footer>
+ <button id="pause" style="width:43px">▶</button>
+ <button id="next" style="width:85px">＋10年</button>
+ <span id="year">紀元前3000年</span>
+ <select id="speed">
+  <option value="1">速度 ×1</option>
+  <option value="2">速度 ×2</option>
+  <option value="5">速度 ×5</option>
+  <option value="10">速度 ×10</option>
+ </select>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<script>
+// ==========================================
+// 1. SIDEBAR
+// ==========================================
+const mainElement=document.getElementById("main");
+const compactScreen=window.matchMedia("(max-width:650px)").matches;
+let leftOpen=!compactScreen;
+let rightOpen=!compactScreen;
+
+function updateSidebar(){
+ mainElement.classList.toggle("left-collapsed",!leftOpen);
+ mainElement.classList.toggle("right-collapsed",!rightOpen);
+ mainElement.style.setProperty("--left-col",
+  leftOpen?"var(--left-open-width)":"0px");
+ mainElement.style.setProperty("--right-col",
+  rightOpen?"var(--right-open-width)":"0px");
+ document.getElementById("toggleLeft").textContent=leftOpen?"‹":"☰";
+ document.getElementById("toggleRight").textContent=rightOpen?"›":"ⓘ";
+}
+document.getElementById("toggleLeft").onclick=()=>{
+ if(!leftOpen&&compactScreen)rightOpen=false;
+ leftOpen=!leftOpen;updateSidebar();
+};
+document.getElementById("toggleRight").onclick=()=>{
+ if(!rightOpen&&compactScreen)leftOpen=false;
+ rightOpen=!rightOpen;updateSidebar();
+};
+
+// ==========================================
+// 2. MAP
+// ==========================================
+const svg=d3.select("#world");
+const width=1200,height=650;
+
+const projection=d3.geoNaturalEarth1()
+ .scale(190).translate([width/2,height/2]);
+const path=d3.geoPath(projection);
+
+svg.attr("viewBox",`0 0 ${width} ${height}`)
+ .attr("preserveAspectRatio","xMidYMid meet");
+
+const rootGroup=svg.append("g");
+const mapGroup=rootGroup.append("g").attr("class","map-layer");
+const historyGroup=rootGroup.append("g").attr("class","history-layer");
+const overlayGroup=svg.append("g").attr("class","screen-overlay");
+
+const defs=svg.append("defs");
+const mapboxElement=document.getElementById("mapbox");
+const terrainGroup=mapGroup.append("g")
+ .attr("class","terrain-layer")
+ .style("display","none");
+let terrainFeatureGroup=null;
+let terrainReady=false;
+let terrainEnabled=false;
+
+// Natural Earth投影に合わせて全球の地形・海底地形画像を一度だけ再投影する。
+// 元画像は緯度経度座標、表示画像は現在のSVG投影座標。
+async function loadTerrain(){
+ if(terrainReady)return true;
+ const image=new Image();
+ image.crossOrigin="anonymous";
+ const exportUrl=
+  "https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/export"+
+  "?bbox=-180,-85,180,85"+
+  "&bboxSR=4326&imageSR=4326"+
+  "&size=4096,2048&format=jpg&transparent=false&f=image";
+
+ try{
+  await new Promise((resolve,reject)=>{
+   image.onload=resolve;
+   image.onerror=()=>reject(new Error("陰影起伏画像を取得できません"));
+   image.src=exportUrl;
+  });
+
+  const sourceCanvas=document.createElement("canvas");
+  sourceCanvas.width=image.naturalWidth;
+  sourceCanvas.height=image.naturalHeight;
+  const sourceContext=sourceCanvas.getContext("2d",{willReadFrequently:true});
+  sourceContext.drawImage(image,0,0);
+  const source=sourceContext.getImageData(
+   0,0,sourceCanvas.width,sourceCanvas.height
+  );
+
+  const outputCanvas=document.createElement("canvas");
+  outputCanvas.width=width*2;
+  outputCanvas.height=height*2;
+  const outputContext=outputCanvas.getContext("2d");
+  const output=outputContext.createImageData(width*2,height*2);
+  const src=source.data;
+  const dst=output.data;
+  const srcW=sourceCanvas.width;
+  const srcH=sourceCanvas.height;
+
+  for(let y=0;y<height*2;y++){
+   for(let x=0;x<width*2;x++){
+    const geo=projection.invert([(x+.5)/2,(y+.5)/2]);
+    if(!geo)continue;
+    const lon=geo[0],lat=geo[1];
+    if(lon < -180 || lon > 180 || lat < -85 || lat > 85)continue;
+    const sx=Math.min(srcW-1,Math.max(0,
+     Math.floor((lon+180)/360*srcW)));
+    const sy=Math.min(srcH-1,Math.max(0,
+     Math.floor((85-lat)/170*srcH)));
+    const si=(sy*srcW+sx)*4;
+    const di=(y*width*2+x)*4;
+    dst[di]=src[si];
+    dst[di+1]=src[si+1];
+    dst[di+2]=src[si+2];
+    dst[di+3]=src[si+3];
+   }
+  }
+  outputContext.putImageData(output,0,0);
+
+  terrainGroup.append("image")
+   .attr("x",0).attr("y",0)
+   .attr("width",width).attr("height",height)
+   .attr("preserveAspectRatio","none")
+   .attr("href",outputCanvas.toDataURL("image/png"))
+   .attr("pointer-events","none");
+
+  terrainReady=true;
+  return true;
+ }catch(error){
+  console.warn("Terrain layer unavailable:",error);
+  document.getElementById("terrainToggle").textContent="⛰ 地形データ取得失敗";
+  document.getElementById("status").textContent=
+   "地形画像を取得できません。通常地図は利用できます。";
+  return false;
+ }
+}
+
+function setTerrainMode(enabled){
+ terrainEnabled=enabled;
+ terrainGroup.style("display",enabled?"":"none");
+ if(terrainFeatureGroup)terrainFeatureGroup.style("display",enabled?"":"none");
+ mapboxElement.classList.toggle("terrain-mode",enabled);
+ mapGroup.selectAll("path.country")
+  .attr("fill",enabled?"#829477":"#61757a")
+  .attr("fill-opacity",enabled?.42:1)
+  .attr("stroke",enabled?"#a6b39a":"#425960")
+  .attr("stroke-opacity",enabled?.82:1);
+ const button=document.getElementById("terrainToggle");
+ button.classList.toggle("active",enabled);
+ button.textContent=enabled?"⛰ 地形表示：ON":"⛰ 地形表示：OFF";
+ document.getElementById("maplabel").textContent=
+  enabled?"世界地図 · 地形表示":"世界地図 · 通常表示";
+}
+
+document.getElementById("terrainToggle").onclick=async()=>{
+ const button=document.getElementById("terrainToggle");
+ if(terrainEnabled){
+  setTerrainMode(false);
+  return;
+ }
+ if(!terrainReady){
+  button.textContent="⛰ 地形データ読込中…";
+  button.disabled=true;
+  const ok=await loadTerrain();
+  button.disabled=false;
+  if(!ok)return;
+ }
+ setTerrainMode(true);
+};
+
+// ==========================================
+// 3. CULTURES
+// ==========================================
+const historicalCultures=[
+ {
+  id:"sumer",name:"南メソポタミアの原文字文化圏",
+  lon:45.8,lat:31.2,radius:2.5,
+  start:-4000,end:-2700,
+  region:"南部メソポタミア",confidence:"high",
+  info:"後期ウルク期からジェムデト・ナスル期にかけての文化的領域。都市化、行政管理、円筒印章、初期文字などが発達した。"
+ },
+ {
+  id:"diyala_culture",name:"ディヤラ川流域の地域文化",
+  lon:44.9,lat:33.1,radius:1.8,
+  start:-4000,end:-2500,
+  region:"ディヤラ川流域",confidence:"medium",
+  info:"メソポタミア東部の河谷地域。南部とは異なる地域的な建築・土器文化を持ち、イラン高原方面との交流にも関係した。"
+ },
+ {
+  id:"north_mesopotamia",name:"北メソポタミアの地域文化",
+  lon:41.5,lat:36.0,radius:3.2,
+  start:-4000,end:-2500,
+  region:"北部メソポタミア",confidence:"medium",
+  info:"北部の農耕・牧畜社会と都市的集落を含む広域的な文化領域。南部とは異なる発展過程をたどった。"
+ },
+ {
+  id:"upper_euphrates",name:"上ユーフラテス地域",
+  lon:39.7,lat:35.2,radius:2.4,
+  start:-4000,end:-2000,
+  region:"上ユーフラテス",confidence:"medium",
+  info:"ユーフラテス川上流域の居住・交易圏。アナトリア、シリア、メソポタミア南部を結ぶ交流の要地。"
+ },
+ {
+  id:"nile",name:"ナイル流域の地域社会",
+  lon:31.5,lat:26.5,radius:5,
+  start:-4000,end:-2000,
+  region:"北アフリカ",confidence:"medium",
+  info:"ナイル川流域の地域社会。上・下エジプトの統合が進んだ時期。"
+ },
+ {
+  id:"indus",name:"先ハラッパー文化圏",
+  lon:68.5,lat:29.5,radius:4,
+  start:-4000,end:-2600,
+  region:"南アジア",confidence:"medium",
+  info:"インダス川流域と周辺地域の先ハラッパー期文化。成熟した都市文明の成立以前の段階。"
+ },
+ {
+  id:"liangzhu",name:"良渚文化圏",
+  lon:120,lat:30.4,radius:2.5,
+  start:-3300,end:-2300,
+  region:"東アジア",confidence:"high",
+  info:"長江下流域の新石器文化。大規模な土木施設や玉器文化で知られる。"
+ },
+ {
+  id:"yangshao",name:"仰韶文化圏",
+  lon:109.5,lat:34.5,radius:4.2,
+  start:-5000,end:-3000,
+  region:"黄河中流域",confidence:"high",
+  info:"黄河中流域を中心に広がった新石器文化。彩陶、集落、農耕を特徴とする。地域差と長い時期幅があるため、単一の民族領域とはみなさない。"
+ },
+ {
+  id:"longshan",name:"龍山文化圏",
+  lon:116.5,lat:36.5,radius:4.5,
+  start:-3000,end:-1900,
+  region:"黄河下流域・中流域",confidence:"high",
+  info:"紀元前3000年頃から黄河流域各地に広がった新石器文化群。黒陶、城壁を持つ集落、社会階層化などがみられる。"
+ },
+ {
+  id:"jomon",name:"縄文文化圏",
+  lon:139.5,lat:37.5,radius:5.5,
+  start:-14000,end:-300,
+  region:"日本列島",confidence:"high",
+  info:"日本列島に広く展開した狩猟・採集・漁労を基盤とする文化。地域差が大きく、長期間にわたって変化した。"
+ },
+ {
+  id:"yamnaya",name:"ヤムナ文化圏",
+  lon:35.0,lat:47.5,radius:6.0,
+  start:-3300,end:-2600,
+  region:"黒海北方・カスピ海北方草原",confidence:"high",
+  info:"黒海・カスピ海北方の草原地帯に広がった青銅器時代初期の牧畜文化。車輪付き車両やクルガン墓制で知られる。言語系統との関連は研究されているが、文化圏をそのまま単一民族と同一視できない。"
+ },
+ {
+  id:"cucuteni_trypillia",name:"ククテニ＝トリポリエ文化圏",
+  lon:29.5,lat:48.0,radius:4.0,
+  start:-4800,end:-3000,
+  region:"東カルパチア・ドニエプル川流域",confidence:"high",
+  info:"現在のルーマニア東部・モルドバ・ウクライナにまたがる新石器時代後期の文化。大規模集落や精緻な彩文土器で知られる。"
+ },
+ {
+  id:"corded_ware",name:"縄目文土器文化圏",
+  lon:25.0,lat:54.5,radius:5.0,
+  start:-2900,end:-2350,
+  region:"北・中部ヨーロッパ",confidence:"high",
+  info:"バルト海沿岸から中部ヨーロッパに広がった青銅器時代初期の文化群。地域ごとの違いが大きく、単一の民族集団ではない。"
+ },
+ {
+  id:"cycladic",name:"キクラデス文化圏",
+  lon:25.1,lat:37.0,radius:1.8,
+  start:-3200,end:-2000,
+  region:"エーゲ海",confidence:"high",
+  info:"エーゲ海キクラデス諸島の青銅器時代初期の島嶼文化。大理石製の人物像や海上交易で知られる。"
+ },
+ {
+  id:"norte_chico",name:"ノルテ・チコ文化圏",
+  lon:-77.5,lat:-10.9,radius:2,
+  start:-3000,end:-1800,
+  region:"南アメリカ",confidence:"medium",
+  info:"ペルー北中部沿岸の文化圏。カラルなどの大規模集落が発展した。"
+ }
+];
+
+// ==========================================
+// 4. MESOPOTAMIAN CITIES
+// ==========================================
+const mesopotamianSites=[
+ {id:"uruk",name:"ウルク",lon:45.64,lat:31.32,type:"urban",region:"南部メソポタミア",start:-4000,end:-2000,confidence:"high",culture:"南メソポタミアの原文字文化",politics:"都市共同体。紀元前3000年時点の統治形態は不明な部分が多い。",economy:"灌漑農業、工芸、行政管理、広域交易",info:"後期ウルク期に巨大な都市へ発展。神殿建築、行政管理、円筒印章、初期文字などで知られる。"},
+ {id:"ur",name:"ウル",lon:46.10,lat:30.96,type:"urban",region:"南部メソポタミア",start:-3800,end:-500,confidence:"high",culture:"南メソポタミアの原文字文化",politics:"都市共同体。後世には複数の王朝の中心地となる。",economy:"農業、漁業、工芸、河川・湾岸交易",info:"ユーフラテス川下流域の重要な都市。後世の王墓やジッグラトで有名だが、それらを紀元前3000年の景観と混同しないこと。"},
+ {id:"eridu",name:"エリドゥ",lon:45.99,lat:30.81,type:"settlement",region:"南部メソポタミア",start:-5400,end:-2000,confidence:"high",culture:"ウバイド期から南メソポタミア文化",politics:"古い宗教的・集落的中心地。具体的な政治体制は不明。",economy:"農業、漁業、湿地資源の利用",info:"メソポタミア南部の古い集落。長期にわたる居住と宗教施設の変遷が確認されている。"},
+ {id:"nippur",name:"ニップル",lon:45.23,lat:32.12,type:"urban",region:"南部メソポタミア",start:-5000,end:-800,confidence:"high",culture:"南メソポタミア文化",politics:"宗教的中心地。紀元前3000年時点の政治的地位は慎重に扱う。",economy:"農業、宗教施設、工芸、地域交易",info:"後世にはエンリル神の聖地として大きな重要性を持つ。紀元前3000年時点の具体的な政治的役割は確定しない。"},
+ {id:"kish",name:"キシュ",lon:44.58,lat:32.55,type:"urban",region:"中部メソポタミア",start:-3500,end:-1000,confidence:"high",culture:"南・中部メソポタミア文化",politics:"都市共同体。後世の王権伝承と初期の実態は区別する。",economy:"農業、工芸、河川交通、地域交易",info:"南部と北部を結ぶ平原に位置する都市。初期王朝時代には王権の象徴として重要な位置を占めた。"},
+ {id:"shuruppak",name:"シュルッパク",lon:45.50,lat:31.78,type:"urban",region:"南部メソポタミア",start:-3000,end:-2000,confidence:"high",culture:"ジェムデト・ナスル期から初期王朝時代",politics:"都市共同体。後世の文書資料が豊富。",economy:"農業、穀物管理、行政、工芸",info:"ファラ遺跡に比定される都市。初期王朝時代の文書資料で知られる。"},
+ {id:"girsu",name:"ギルス",lon:46.18,lat:31.56,type:"urban",region:"南部メソポタミア",start:-3000,end:-1600,confidence:"high",culture:"南メソポタミア文化",politics:"後世のラガシュ地域の政治・宗教的中心地。紀元前3000年時点の位置づけには不確実性がある。",economy:"農業、行政、工芸、運河交通",info:"現在のテル・テロー遺跡。後のラガシュ地域の重要拠点となった。"},
+ {id:"lagash",name:"ラガシュ",lon:46.53,lat:31.43,type:"urban",region:"南部メソポタミア",start:-3500,end:-1600,confidence:"high",culture:"南メソポタミア文化",politics:"都市共同体。後世にラガシュ王朝が成立する。",economy:"灌漑農業、畜産、工芸、運河交通",info:"テル・アル・ヒバ遺跡。後のラガシュ地域を構成する主要な都市拠点の一つ。"},
+ {id:"umma",name:"ウンマ",lon:45.87,lat:31.63,type:"urban",region:"南部メソポタミア",start:-3000,end:-1600,confidence:"medium",culture:"南メソポタミア文化",politics:"後世にラガシュと境界をめぐって争った都市共同体。",economy:"農業、牧畜、工芸",info:"後の初期王朝時代にはラガシュとの土地・水利をめぐる争いで知られる。紀元前3000年時点の政治状況は未確定。"},
+ {id:"adab",name:"アダブ",lon:45.63,lat:31.94,type:"urban",region:"南部メソポタミア",start:-3000,end:-1600,confidence:"medium",culture:"南メソポタミア文化",politics:"都市共同体と考えられる。初期の統治構造は不明。",economy:"農業、工芸、地域交易",info:"ビスマヤ遺跡に比定される都市。初期王朝時代の資料が知られる。"},
+ {id:"jemdet_nasr",name:"ジェムデト・ナスル",lon:44.56,lat:32.73,type:"settlement",region:"中部メソポタミア",start:-3200,end:-2900,confidence:"high",culture:"ジェムデト・ナスル期",politics:"行政機能を持つ集落。政治制度の詳細は不明。",economy:"農業、物資管理、工芸",info:"南部メソポタミアの考古学的時期名にもなった遺跡。彩文土器や初期文字資料などで知られる。"},
+ {id:"abu_salabikh",name:"アブ・サラビーフ",lon:45.05,lat:32.25,type:"settlement",region:"南部メソポタミア",start:-3500,end:-2000,confidence:"high",culture:"南メソポタミア文化",politics:"都市的集落。政治的な独立性は不明。",economy:"農業、行政、工芸",info:"初期王朝時代の文書資料で知られる集落。紀元前3000年頃の位置づけは慎重に扱う。"},
+ {id:"tell_uqair",name:"テル・ウカイル",lon:44.13,lat:32.65,type:"settlement",region:"中部メソポタミア",start:-4000,end:-2000,confidence:"medium",culture:"南・中部メソポタミア文化",politics:"地域的な集落・宗教施設。",economy:"農業、工芸、地域交易",info:"中部メソポタミアの重要な遺跡。彩色建築などで知られる。"},
+ {id:"eshnunna",name:"エシュヌンナ",lon:44.72,lat:33.48,type:"settlement",region:"ディヤラ川流域",start:-3000,end:-1700,confidence:"medium",culture:"ディヤラ川流域の地域文化",politics:"紀元前3000年頃の政治体制は不明。後世には独立した王国の中心地。",economy:"農業、交易、工芸",info:"現在のテル・アスマル遺跡。ディヤラ川流域の重要な都市遺跡。"},
+ {id:"khafajah",name:"ハファージャ",lon:44.52,lat:33.38,type:"settlement",region:"ディヤラ川流域",start:-3000,end:-1700,confidence:"medium",culture:"ディヤラ川流域の地域文化",politics:"都市的集落。紀元前3000年頃の政治的独立性は不明。",economy:"農業、工芸、地域交易",info:"ディヤラ川流域の遺跡。神殿建築の長い変遷が確認されている。"},
+ {id:"mari",name:"マリ",lon:40.90,lat:34.55,type:"urban",region:"上ユーフラテス",start:-2900,end:-1700,confidence:"medium",culture:"上ユーフラテス地域文化",politics:"都市的中心地。後世には王国の首都となる。",economy:"河川交易、農業、牧畜、工芸",info:"ユーフラテス川中流域の重要な都市。南メソポタミアとシリア方面を結ぶ交通の要地。"},
+ {id:"tell_brak",name:"テル・ブラク",lon:41.05,lat:36.67,type:"urban",region:"北部メソポタミア",start:-6000,end:-2000,confidence:"high",culture:"北メソポタミアの地域文化",politics:"都市的中心地。紀元前3000年頃の政治組織の詳細は不明。",economy:"農業、牧畜、工芸、広域交易",info:"北メソポタミアの大規模遺跡。南部の都市化とは異なる過程を示す重要な場所。"},
+ {id:"nineveh",name:"ニネヴェ",lon:43.15,lat:36.36,type:"settlement",region:"北部メソポタミア",start:-6000,end:-2000,confidence:"medium",culture:"北メソポタミアの地域文化",politics:"初期の集落。後世にはアッシリアの重要都市となる。",economy:"農業、牧畜、地域交易",info:"チグリス川東岸の古い居住地。後世のアッシリア帝国の首都としての姿をこの時代に投影しない。"},
+ {id:"tepe_gawra",name:"テペ・ガウラ",lon:43.25,lat:36.45,type:"settlement",region:"北部メソポタミア",start:-5000,end:-3000,confidence:"high",culture:"北メソポタミアの地域文化",politics:"集落共同体。政治構造は不明。",economy:"農業、牧畜、工芸",info:"北部メソポタミアの先史時代から初期都市化を考えるうえで重要な遺跡。"},
+ {id:"susa",name:"スーサ",lon:48.25,lat:32.19,type:"urban",region:"エラム・メソポタミア交流圏",start:-4200,end:-2000,confidence:"high",culture:"スーサ地域文化",politics:"メソポタミアとは異なる地域的中心地。政治制度の詳細は不明。",economy:"農業、工芸、交易、イラン高原との交流",info:"現在のイラン南西部に位置する都市。メソポタミアとイラン高原を結ぶ交流圏に属する。"}
+];
+
+// ==========================================
+// 5. OTHER WORLD CITIES
+// ==========================================
+const otherCities=[
+ {name:"ヒエラコンポリス",lon:32.78,lat:25.1,info:"上エジプトの重要な先王朝時代の中心地。"},
+ {name:"アビュドス",lon:31.92,lat:26.18,info:"上エジプトの政治・宗教的中心地。"},
+ {name:"メヘルガル",lon:67.62,lat:29.38,info:"バローチスターン地方の古い農耕集落。"},
+ {name:"ハラッパー",lon:72.86,lat:30.63,info:"先ハラッパー期から人々が居住した地域。"},
+ {name:"良渚",lon:120,lat:30.4,info:"良渚文化の中心地。"},
+ {name:"カラル",lon:-77.52,lat:-10.89,info:"アンデス沿岸のノルテ・チコ文化圏の中心地。"}
+];
+
+// ==========================================
+// 6. REGIONS
+// ==========================================
+const historicalRegions=[
+ {id:"south_region",name:"南部メソポタミア",lon:45.7,lat:31.5,radius:2.2,confidence:"high",info:"ユーフラテス川・チグリス川下流域の沖積平野。灌漑農業と都市化が進展した地域。"},
+ {id:"central_region",name:"中部メソポタミア",lon:44.7,lat:33.0,radius:2.0,confidence:"medium",info:"南北メソポタミアを結ぶ地域。複数の河川・水路沿いに集落が分布した。"},
+ {id:"north_region",name:"北部メソポタミア",lon:41.7,lat:36.1,radius:2.7,confidence:"medium",info:"農耕・牧畜を基盤とする地域社会と都市的集落が発展した地域。"},
+ {id:"diyala_region",name:"ディヤラ川流域",lon:44.7,lat:33.4,radius:1.2,confidence:"medium",info:"チグリス川東方の河谷地域。イラン高原方面との交流に関係した。"}
+];
+
+// ==========================================
+// 7. POLITICAL ORGANIZATIONS
+// ==========================================
+const historicalPolities=[
+ {
+  id:"uruk_polity",
+  name:"ウルク都市共同体",
+  capital:"ウルク",
+  labelLon:45.25,labelLat:31.45,
+  color:"#d99b58",
+  start:-3500,end:-2700,
+  confidence:"medium",
+  coordinates:[
+   [44.65,31.05],[44.85,31.45],[44.95,31.95],
+   [45.35,32.12],[45.78,31.95],[46.05,31.60],
+   [45.92,31.25],[45.72,30.98],[45.30,30.90],
+   [44.95,30.95],[44.65,31.05]
+  ],
+  info:"ウルクを中心とする南部メソポタミアの都市共同体。後期ウルク期には広域的な文化的・経済的影響を持った。政治的な支配範囲は確定していないため、ここでは都市周辺の勢力圏として表現している。"
+ },
+ {
+  id:"ur_polity",
+  name:"ウル都市共同体",
+  capital:"ウル",
+  labelLon:46.35,labelLat:30.75,
+  color:"#c87868",
+  start:-3000,end:-2500,
+  confidence:"medium",
+  coordinates:[
+   [45.65,30.45],[45.85,30.72],[45.88,31.02],
+   [46.18,31.16],[46.55,31.05],[46.78,30.78],
+   [46.70,30.48],[46.35,30.30],[45.95,30.28],
+   [45.65,30.45]
+  ],
+  info:"ウルを中心とする南部の都市共同体。河川・湿地・湾岸方面との関係が重要だったと考えられる。紀元前3000年頃の政治的な境界は不明であり、表示は都市周辺の概略的な勢力圏。"
+ },
+ {
+  id:"lagash_polity",
+  name:"ラガシュ地域の都市共同体",
+  capital:"ラガシュ・ギルス",
+  labelLon:46.65,labelLat:31.65,
+  color:"#78a9a0",
+  start:-3000,end:-2300,
+  confidence:"medium",
+  coordinates:[
+   [45.95,31.18],[46.20,31.22],[46.38,31.42],
+   [46.78,31.42],[47.02,31.62],[46.92,31.92],
+   [46.58,32.05],[46.20,31.94],[45.95,31.70],
+   [45.95,31.18]
+  ],
+  info:"ラガシュ・ギルスなどを含む南東部の都市的地域。後の初期王朝時代にはラガシュ王朝が成立する。紀元前3000年時点では後世の政治的まとまりをそのまま遡らせず、都市周辺の地域共同体として扱う。"
+ },
+ {
+  id:"umma_polity",
+  name:"ウンマ都市共同体",
+  capital:"ウンマ",
+  labelLon:45.55,labelLat:31.90,
+  color:"#b38ac5",
+  start:-3000,end:-2300,
+  confidence:"low",
+  coordinates:[
+   [45.15,31.48],[45.40,31.50],[45.68,31.66],
+   [45.82,31.92],[45.65,32.18],[45.32,32.22],
+   [45.08,32.02],[44.98,31.75],[45.15,31.48]
+  ],
+  info:"ウンマを中心とする都市共同体。後の初期王朝時代にはラガシュとの土地・水利をめぐる対立で知られる。紀元前3000年頃の勢力範囲は確定していないため、暫定的な地域表示としている。"
+ },
+ {
+  id:"shuruppak_polity",
+  name:"シュルッパク都市共同体",
+  capital:"シュルッパク",
+  labelLon:44.95,labelLat:31.80,
+  color:"#d1b56c",
+  start:-3000,end:-2400,
+  confidence:"low",
+  coordinates:[
+   [44.65,31.45],[44.92,31.42],[45.20,31.62],
+   [45.35,31.88],[45.20,32.08],[44.92,32.15],
+   [44.68,31.96],[44.55,31.70],[44.65,31.45]
+  ],
+  info:"シュルッパクを中心とする都市的共同体。初期王朝時代の行政文書で知られる。紀元前3000年時点の政治的な独立性や支配範囲には不明な点が多い。"
+ },
+ {
+  id:"kish_polity",
+  name:"キシュ都市共同体",
+  capital:"キシュ",
+  labelLon:44.35,labelLat:32.85,
+  color:"#7e9fd0",
+  start:-3000,end:-2400,
+  confidence:"low",
+  coordinates:[
+   [43.90,32.35],[44.18,32.25],[44.52,32.40],
+   [44.78,32.66],[44.75,32.98],[44.48,33.18],
+   [44.12,33.12],[43.88,32.83],[43.90,32.35]
+  ],
+  info:"キシュを中心とする中部メソポタミアの都市共同体。後の初期王朝時代には王権の象徴として重要な地位を持つ。ここでは紀元前3000年頃の都市周辺の地域勢力圏として仮表示している。"
+ },
+ {
+  id:"diyala_communities",
+  name:"ディヤラ川流域の地域共同体",
+  capital:"エシュヌンナ周辺",
+  labelLon:44.70,labelLat:33.65,
+  color:"#72a9c6",
+  start:-3000,end:-2400,
+  confidence:"low",
+  coordinates:[
+   [44.10,33.05],[44.35,33.12],[44.55,33.38],
+   [44.82,33.55],[45.02,33.88],[44.78,34.12],
+   [44.42,34.05],[44.15,33.78],[44.10,33.05]
+  ],
+  info:"ディヤラ川流域の都市・集落共同体。後世にはエシュヌンナを中心とする政治勢力が成立するが、紀元前3000年頃の統合状態は不明。"
+ },
+ {
+  id:"north_communities",
+  name:"北部メソポタミアの地域共同体",
+  capital:"テル・ブラク周辺",
+  labelLon:41.0,labelLat:36.95,
+  color:"#9baf78",
+  start:-3000,end:-2400,
+  confidence:"low",
+  coordinates:[
+   [39.85,35.95],[40.25,35.55],[40.85,35.48],
+   [41.45,35.72],[42.05,36.10],[42.20,36.62],
+   [41.75,37.02],[41.12,37.30],[40.45,37.12],
+   [39.95,36.70],[39.85,35.95]
+  ],
+  info:"北部メソポタミアの農耕・牧畜社会と都市的集落を含む地域。南部の都市国家と同様の政治制度が一律に存在したとは限らず、広域的な地域共同体として仮表示している。"
+ },
+ {
+  id:"mari_community",
+  name:"上ユーフラテスの都市的地域",
+  capital:"マリ",
+  labelLon:40.1,labelLat:34.4,
+  color:"#c28e75",
+  start:-2900,end:-2400,
+  confidence:"low",
+  coordinates:[
+   [39.25,33.95],[39.70,33.72],[40.22,33.82],
+   [40.72,34.12],[41.02,34.55],[40.82,34.92],
+   [40.28,35.08],[39.72,34.88],[39.35,34.48],
+   [39.25,33.95]
+  ],
+  info:"ユーフラテス川中流域の都市的地域。マリは南部メソポタミアとシリア方面を結ぶ交通の要地だった。紀元前3000年頃の政治的な範囲は未確定。"
+ }
+];
+
+// ==========================================
+// PLAYER-CREATED NATIONS
+// ==========================================
+const PLAYER_NATION_STORAGE_KEY="world-dominion-player-nations-v1";
+let playerNations=[];
+try{
+ const saved=JSON.parse(localStorage.getItem(PLAYER_NATION_STORAGE_KEY)||"[]");
+ if(Array.isArray(saved)){
+  playerNations=saved.filter(d=>
+   d&&typeof d.name==="string"&&
+   Number.isFinite(d.lon)&&Number.isFinite(d.lat)&&
+   Number.isFinite(d.start)&&typeof d.color==="string"
+  );
+ }
+}catch(error){
+ console.warn("Saved player nations could not be loaded:",error);
+}
+
+// ==========================================
+// 8. TRADE NETWORKS
+// ==========================================
+const tradeNetworks=[
+ {id:"southern_trade",name:"南部都市間の交流軸",points:[[45.64,31.32],[45.50,31.78],[45.23,32.12],[44.58,32.55]],confidence:"medium",info:"南部・中部メソポタミアの都市や集落を結ぶ交流の概念図。河川・運河・陸路が複合的に利用されたと考えられる。"},
+ {id:"gulf_trade",name:"ペルシア湾方面の交易",points:[[45.64,31.32],[46.10,30.96],[47.0,29.8],[49.0,27.5]],confidence:"medium",info:"南部メソポタミアからペルシア湾方面へ向かう交流軸。具体的な経路や物資の流通量は時期によって異なる。"},
+ {id:"diyala_trade",name:"ディヤラ・イラン方面の交流",points:[[44.58,32.55],[44.72,33.48],[46.0,34.0],[48.25,32.19]],confidence:"medium",info:"ディヤラ川流域からイラン高原方面へ向かう交流の概念図。スーサなどの地域的中心地とつながった。"},
+ {id:"upper_euphrates_trade",name:"上ユーフラテス交流軸",points:[[45.64,31.32],[43.0,33.0],[40.90,34.55],[39.0,36.0]],confidence:"medium",info:"南部メソポタミアと上ユーフラテス・シリア方面を結ぶ交流軸。"}
+];
+
+// ==========================================
+// 9. SELECTION
+// ==========================================
+const nameBox=document.getElementById("name");
+const infoBox=document.getElementById("info");
+const kindBox=document.getElementById("kind");
+
+function yearLabel(y=year){
+ return y<0?"紀元前"+(-y)+"年":y+"年";
+}
+
+function selectObject(name,kind,info,region="—",confidence=""){
+ nameBox.textContent=name;
+ kindBox.textContent=kind;
+ infoBox.textContent=info;
+ document.getElementById("selectedRegion").textContent=region;
+ document.getElementById("selectedYear").textContent=yearLabel();
+ if(confidence){
+  const confidenceText={high:"高い",medium:"中程度",low:"低い"}[confidence]||confidence;
+  infoBox.textContent+="\n\n史料の確実性："+confidenceText;
+ }
+}
+
+function selectSite(d){
+ const type=d.type==="urban"?"都市":"集落";
+ const info=d.info+
+  "\n\n地域："+d.region+
+  "\n文化："+d.culture+
+  "\n政治："+d.politics+
+  "\n経済："+d.economy+
+  "\n\n活動年代の目安："+yearLabel(d.start)+" ～ "+yearLabel(d.end);
+ selectObject(d.name,type,info,d.region,d.confidence);
+}
+
+function isActive(d){
+ if(d.start!==undefined&&year<d.start)return false;
+ if(d.end!==undefined&&year>d.end)return false;
+ return true;
+}
+
+// ==========================================
+// 10. LABEL COLLISION AVOIDANCE
+// ==========================================
+const measureCanvas=document.createElement("canvas");
+const measureContext=measureCanvas.getContext("2d");
+const labelPadding=3;
+const occupiedLabels=[];
+
+function rectanglesOverlap(a,b){
+ return !(
+  a.right+labelPadding<b.left||
+  a.left>b.right+labelPadding||
+  a.bottom+labelPadding<b.top||
+  a.top>b.bottom+labelPadding
+ );
+}
+
+function getLabelRect(x,y,text,fontSize,anchor){
+ measureContext.font=`600 ${fontSize}px system-ui`;
+ const textWidth=measureContext.measureText(text).width;
+ const textHeight=fontSize*1.4;
+ let left=x;
+ if(anchor==="middle")left=x-textWidth/2;
+ else if(anchor==="end")left=x-textWidth;
+ return{
+  left:left-2,right:left+textWidth+2,
+  top:y-textHeight/2,bottom:y+textHeight/2,
+  x,y,anchor,width:textWidth
+ };
+}
+
+function findLabelPosition(x,y,text,fontSize,preferredAnchor,offset){
+ const directions=[
+  {dx:0,dy:0,anchor:preferredAnchor},
+  {dx:0,dy:-offset,anchor:"middle"},
+  {dx:0,dy:offset,anchor:"middle"},
+  {dx:offset,dy:0,anchor:"start"},
+  {dx:-offset,dy:0,anchor:"end"},
+  {dx:offset,dy:-offset,anchor:"start"},
+  {dx:-offset,dy:-offset,anchor:"end"},
+  {dx:offset,dy:offset,anchor:"start"},
+  {dx:-offset,dy:offset,anchor:"end"},
+  {dx:0,dy:-offset*1.8,anchor:"middle"},
+  {dx:0,dy:offset*1.8,anchor:"middle"}
+ ];
+ for(const direction of directions){
+  const rect=getLabelRect(
+   x+direction.dx,y+direction.dy,text,fontSize,direction.anchor
+  );
+  if(rect.left<8||rect.right>width-8||
+     rect.top<8||rect.bottom>height-8)continue;
+  if(!occupiedLabels.some(existing=>rectanglesOverlap(rect,existing))){
+   occupiedLabels.push(rect);
+   return rect;
+  }
+ }
+ return null;
+}
+
+// ==========================================
+// 11. CULTURE GRADIENTS
+// ==========================================
+function createCultureGradients(){
+ historicalCultures.forEach(d=>{
+  // 各文化圏の図形自身を基準にすることで、投影座標やズーム変換に
+  // 依存せず、SVG側で確実にグラデーションを解決できるようにする。
+  const gradient=defs.append("radialGradient")
+   .attr("id","gradient-"+d.id)
+   .attr("gradientUnits","objectBoundingBox")
+   .attr("cx","50%")
+   .attr("cy","50%")
+   .attr("r","72%")
+   .attr("fx","50%")
+   .attr("fy","50%");
+
+  gradient.append("stop")
+   .attr("offset","0%")
+   .attr("stop-color","#e6bd6e")
+   .attr("stop-opacity",.58);
+
+  gradient.append("stop")
+   .attr("offset","45%")
+   .attr("stop-color","#d6b36a")
+   .attr("stop-opacity",.38);
+
+  gradient.append("stop")
+   .attr("offset","75%")
+   .attr("stop-color","#d6b36a")
+   .attr("stop-opacity",.16);
+
+  gradient.append("stop")
+   .attr("offset","100%")
+   .attr("stop-color","#d6b36a")
+   .attr("stop-opacity",0);
+ });
+}
+
+// ==========================================
+// 12. ZOOM AND MARKERS
+// ==========================================
+let historyMode="all";
+let activeLayer="physical";
+
+function updateScreenMarkers(transform){
+ overlayGroup.selectAll("*").remove();
+ occupiedLabels.length=0;
+
+ if(historyMode==="none")return;
+
+ const showCities=["all","cities","settlements","politics"].includes(historyMode);
+ const showCultures=["all","cultures"].includes(historyMode);
+ const showPolities=historyMode==="politics";
+
+ const activeSites=mesopotamianSites.filter(isActive);
+
+ // 政治モードでは世界各地の都市ラベルを非表示
+ const visibleCityData=showPolities
+  ?activeSites
+  :[...otherCities,...activeSites];
+
+ const labelData=[];
+
+ if(showCities){
+  visibleCityData.forEach(d=>{
+   const point=transform.apply(projection([d.lon,d.lat]));
+   labelData.push({
+    type:"city",data:d,x:point[0],y:point[1],
+    fontSize:11,offset:16,anchor:"start",priority:1
+   });
+  });
+ }
+
+ if(showCultures){
+  historicalCultures.filter(isActive).forEach(d=>{
+   const point=transform.apply(projection([d.lon,d.lat]));
+   labelData.push({
+    type:"culture",data:d,x:point[0],y:point[1],
+    fontSize:12,offset:22,anchor:"middle",priority:2
+   });
+  });
+ }
+
+ if(showPolities){
+  historicalPolities.filter(isActive).forEach(d=>{
+   const point=transform.apply(projection([d.labelLon,d.labelLat]));
+   labelData.push({
+    type:"polity",data:d,x:point[0],y:point[1],
+    fontSize:12,offset:20,anchor:"middle",priority:0
+   });
+  });
+  playerNations.forEach(d=>{
+   const point=transform.apply(projection([d.lon,d.lat]));
+   labelData.push({
+    type:"player-nation",data:d,x:point[0],y:point[1],
+    fontSize:13,offset:20,anchor:"middle",priority:-1
+   });
+  });
+ }
+
+ if(showCities){
+  overlayGroup.selectAll("circle.city-point")
+   .data(visibleCityData)
+   .join("circle")
+   .attr("class","city-point")
+   .attr("cx",d=>transform.apply(projection([d.lon,d.lat]))[0])
+   .attr("cy",d=>transform.apply(projection([d.lon,d.lat]))[1])
+   .attr("r",d=>d.type==="urban"?5.2:4.2)
+   .attr("fill",d=>d.type==="urban"?"#f2dfaa":"#b9d1d0")
+   .attr("stroke","#543e20")
+   .attr("stroke-width",1.5)
+   .on("click",(event,d)=>{
+    event.stopPropagation();
+    if(d.id)selectSite(d);
+    else selectObject(d.name,"都市・集落",d.info);
+   });
+ }
+
+ labelData.sort((a,b)=>a.priority-b.priority);
+ const visibleLabels=[];
+
+ for(const item of labelData){
+  const position=findLabelPosition(
+   item.x,item.y,item.data.name,
+   item.fontSize,item.anchor,item.offset
+  );
+  if(position)visibleLabels.push({...item,position});
+ }
+
+ overlayGroup.selectAll("text.map-label")
+  .data(visibleLabels)
+  .join("text")
+  .attr("class",d=>"map-label "+d.type+"-label")
+  .attr("x",d=>d.position.x)
+  .attr("y",d=>d.position.y)
+  .attr("text-anchor",d=>d.position.anchor)
+  .attr("dominant-baseline","middle")
+  .attr("fill",d=>
+   d.type==="city"?"#fff2d0":
+   d.type==="polity"?"#fff0c6":
+   d.type==="player-nation"?"#ffffff":"#ffe3a4"
+  )
+  .attr("font-size",d=>d.fontSize)
+  .attr("pointer-events","none")
+  .text(d=>d.data.name);
+}
+
+const zoom=d3.zoom()
+ .scaleExtent([1,40])
+ .on("zoom",event=>{
+  rootGroup.attr("transform",event.transform);
+  updateScreenMarkers(event.transform);
+});
+
+svg.call(zoom);
+
+// 建国モード中だけ地図全体をクリック受付レイヤーにする。
+const placementLayer=svg.append("g").attr("class","nation-placement-layer")
+ .style("pointer-events","none");
+placementLayer.append("rect")
+ .attr("x",0).attr("y",0).attr("width",width).attr("height",height)
+ .attr("fill","transparent")
+ .on("click",(event)=>{
+  if(!foundingMode)return;
+  event.stopPropagation();
+  const screenPoint=d3.pointer(event,svg.node());
+  const mapPoint=d3.zoomTransform(svg.node()).invert(screenPoint);
+  const location=projection.invert(mapPoint);
+  if(!location||!Number.isFinite(location[0])||!Number.isFinite(location[1]))return;
+  pendingFoundingLocation={lon:location[0],lat:location[1]};
+  foundingMode=false;
+  placementLayer.style("pointer-events","none");
+  mapboxElement.classList.remove("founding-mode");
+  document.getElementById("createNation").classList.remove("active");
+  document.getElementById("foundingLocationText").textContent=
+   "建国地点："+Math.abs(location[1]).toFixed(2)+"° "+(location[1]>=0?"N":"S")+", "+Math.abs(location[0]).toFixed(2)+"° "+(location[0]>=0?"E":"W");
+  document.getElementById("foundingModal").hidden=false;
+  document.getElementById("nationName").value="";
+  document.getElementById("nationName").focus();
+ });
+
+let foundingMode=false;
+let pendingFoundingLocation=null;
+document.getElementById("createNation").onclick=()=>{
+ foundingMode=!foundingMode;
+ placementLayer.style("pointer-events",foundingMode?"all":"none");
+ mapboxElement.classList.toggle("founding-mode",foundingMode);
+ document.getElementById("createNation").classList.toggle("active",foundingMode);
+ document.getElementById("maplabel").textContent=foundingMode?
+  "建国モード · 地図上の好きな地点をクリック":"世界地図";
+ document.getElementById("status").textContent=foundingMode?
+  "建国地点を選択してください。キャンセルする場合は左メニューのボタンを再度押します。":
+  "建国モードを終了しました。";
+};
+
+document.getElementById("cancelFounding").onclick=()=>{
+ document.getElementById("foundingModal").hidden=true;
+ pendingFoundingLocation=null;
+ document.getElementById("maplabel").textContent="世界地図";
+};
+document.getElementById("foundingForm").addEventListener("submit",event=>{
+ event.preventDefault();
+ if(!pendingFoundingLocation)return;
+ const name=document.getElementById("nationName").value.trim();
+ if(!name)return;
+ const nation={
+  id:"player-"+Date.now(),
+  name,
+  lon:pendingFoundingLocation.lon,
+  lat:pendingFoundingLocation.lat,
+  radius:2.2,
+  color:document.getElementById("nationColor").value,
+  start:year
+ };
+ playerNations.push(nation);
+ try{
+  localStorage.setItem(PLAYER_NATION_STORAGE_KEY,JSON.stringify(playerNations));
+ }catch(error){
+  console.warn("Player nation could not be saved:",error);
+ }
+ document.getElementById("foundingModal").hidden=true;
+ pendingFoundingLocation=null;
+ historyMode="politics";
+ activeLayer="political";
+ document.querySelectorAll("[data-layer]").forEach(b=>
+  b.classList.toggle("active",b.dataset.layer==="political"));
+ document.querySelectorAll("[data-history]").forEach(b=>
+  b.classList.toggle("active",b.dataset.history==="politics"));
+ document.getElementById("maplabel").textContent="世界地図 · 政治組織";
+ document.getElementById("status").textContent=
+  "建国完了： "+nation.name+" / 建国地点 "+nation.lat.toFixed(2)+", "+nation.lon.toFixed(2);
+ renderHistory();
+ selectObject(nation.name,"プレイヤー建国国家",
+  "プレイヤーが建国した仮設国家です。\n\n建国年："+yearLabel(nation.start)+
+  "\n中心座標："+nation.lat.toFixed(2)+"°, "+nation.lon.toFixed(2)+"°"+
+  "\n\n円形領域は仮の表示で、実際の国境・支配範囲を表すものではありません。",
+  "建国地点");
+});
+
+// ==========================================
+// 13. HISTORY RENDERING
+// ==========================================
+function renderTrade(){
+ const line=d3.line()
+  .x(d=>projection(d)[0])
+  .y(d=>projection(d)[1]);
+
+ historyGroup.selectAll("path.trade-route")
+  .data(tradeNetworks)
+  .join("path")
+  .attr("class","trade-route")
+  .attr("d",d=>line(d.points))
+  .on("click",(event,d)=>{
+   event.stopPropagation();
+   selectObject(
+    d.name,"交易ネットワーク",
+    d.info+"\n\n表示は交流の方向を示す概略図であり、確定した道路や航路ではありません。",
+    "メソポタミア交流圏",d.confidence
+   );
+  });
+}
+
+function renderRegions(){
+ historyGroup.selectAll("path.region-area")
+  .data(historicalRegions)
+  .join("path")
+  .attr("class","region-area")
+  .attr("d",d=>path(
+   d3.geoCircle().center([d.lon,d.lat]).radius(d.radius)()
+  ))
+  .on("click",(event,d)=>{
+   event.stopPropagation();
+   selectObject(
+    d.name,"居住地域",
+    d.info+"\n\n地域の範囲は概略であり、厳密な境界線ではありません。",
+    d.name,d.confidence
+   );
+  });
+}
+
+// GeoJSON Polygonのリング方向を自動補正
+function polityPolygon(d){
+ const ring=d.coordinates.slice();
+ let polygon={
+  type:"Polygon",
+  coordinates:[ring]
+ };
+
+ if(d3.geoArea(polygon)>2*Math.PI){
+  ring.reverse();
+  polygon={
+   type:"Polygon",
+   coordinates:[ring]
+  };
+ }
+
+ return polygon;
+}
+
+function selectPolity(d){
+ selectObject(
+  d.name,"政治的地域組織",
+  d.info+
+  "\n\n中心都市："+d.capital+
+  "\n対象年代："+yearLabel(d.start)+" ～ "+yearLabel(d.end)+
+  "\n\n領域は都市周辺の勢力圏を示す概略モデルです。",
+  "メソポタミア",d.confidence
+ );
+}
+
+function renderPolities(){
+ const activePolities=historicalPolities.filter(isActive);
+
+ const polityGroup=historyGroup.append("g")
+  .attr("class","polity-render-group");
+
+ // ぼかしを使わず、軽量な色面と輪郭を1つのパスで表示
+ polityGroup.selectAll("path.polity-core")
+  .data(activePolities)
+  .join("path")
+  .attr("class","polity-core")
+  .attr("d",d=>path(polityPolygon(d)))
+  .attr("fill",d=>d.color)
+  .attr("fill-opacity",.14)
+  .attr("stroke",d=>d.color)
+  .attr("stroke-opacity",.95)
+  .attr("stroke-width",1.6)
+  .attr("stroke-dasharray","5 3")
+  .attr("vector-effect","non-scaling-stroke")
+  .on("click",(event,d)=>{
+   event.stopPropagation();
+   selectPolity(d);
+  });
+
+ // プレイヤーが建国した国家は、暫定的な円形領域として表示する。
+ polityGroup.selectAll("path.player-nation")
+  .data(playerNations)
+  .join("path")
+  .attr("class","polity-core player-nation")
+  .attr("d",d=>path(d3.geoCircle().center([d.lon,d.lat]).radius(d.radius||2.2)()))
+  .attr("fill",d=>d.color)
+  .attr("fill-opacity",.24)
+  .attr("stroke",d=>d.color)
+  .attr("stroke-opacity",1)
+  .attr("stroke-width",2)
+  .attr("stroke-dasharray","none")
+  .on("click",(event,d)=>{
+   event.stopPropagation();
+   selectObject(d.name,"プレイヤー建国国家",
+    "プレイヤーが建国した仮設国家です。\n\n建国年："+yearLabel(d.start)+
+    "\n中心座標："+d.lat.toFixed(2)+"°, "+d.lon.toFixed(2)+"°"+
+    "\n\n現在の円形領域は仮の表示で、実際の国境・支配範囲を表すものではありません。",
+    "建国地点"
+   );
+  });
+}
+
+function renderHistory(){
+ historyGroup.selectAll("*").remove();
+
+ if(historyMode==="none"){
+  updateScreenMarkers(d3.zoomTransform(svg.node()));
+  return;
+ }
+
+ const showCultures=historyMode==="all"||historyMode==="cultures";
+ const showRegions=historyMode==="all"||historyMode==="settlements";
+ const showPolities=historyMode==="politics";
+ const showTrade=historyMode==="trade";
+
+ if(showCultures){
+  historyGroup.append("g")
+   .selectAll("path.culture-area")
+   .data(historicalCultures.filter(isActive))
+   .join("path")
+   .attr("class","culture-area")
+   .attr("d",d=>path(
+    d3.geoCircle().center([d.lon,d.lat]).radius(d.radius)()
+   ))
+   .attr("fill",d=>"url(#gradient-"+d.id+")")
+   .attr("stroke","none")
+   .on("click",(event,d)=>{
+    event.stopPropagation();
+    selectObject(
+     d.name,"文化圏",
+     d.info+"\n\n分布範囲は概略であり、厳密な境界ではありません。",
+     d.region,d.confidence
+    );
+   });
+ }
+
+ if(showRegions)renderRegions();
+ if(showPolities)renderPolities();
+ if(showTrade)renderTrade();
+
+ updateScreenMarkers(d3.zoomTransform(svg.node()));
+}
+
+// ==========================================
+// TERRAIN FEATURES: MAJOR RELIEF AND SEAFLOOR
+// ==========================================
+// 山脈・高原は世界規模の概略表示。
+// 厳密な地形境界ではなく、位置関係を示す参照線・概略面。
+// 高原の範囲は地形図を読みやすくするための概略ポリゴン。
+// 山地・盆地を含む厳密な地形区分線ではなく、代表的な高原域を示す。
+const terrainPlateaus=[
+ // チベット高原：北の崑崙山脈、南のヒマラヤ、東の横断山地を意識した輪郭
+ {name:"チベット高原",coordinates:[
+  [78,35.5],[79,36.8],[82,37.2],[85,36.9],[88,37.1],[91,36.4],
+  [94,36.1],[97,35.0],[99,33.7],[100.5,32.0],[101,30.5],
+  [99.5,29.0],[98,28.2],[96.5,28.0],[95,28.7],[93.5,29.2],
+  [92,29.0],[90.5,28.2],[89,27.7],[87,28.1],[85.5,28.5],
+  [84,29.1],[82.5,29.5],[81,29.8],[79.5,30.4],[78,31.2],
+  [76.5,32.0],[75,33.0],[75.5,34.2],[77,35.0],[78,35.5]
+ ]},
+ // イラン高原：ザグロス山脈・アルボルズ山脈と南東部の高地を含む概略域
+ {name:"イラン高原",coordinates:[
+  [44.5,38.0],[47,38.8],[49.5,38.5],[52,38.2],[54.5,37.8],
+  [57,37.1],[59.5,36.3],[61.5,35.0],[63.5,33.8],[64.5,31.8],
+  [63.5,29.8],[62,28.0],[60.5,26.8],[58,26.0],[56,25.5],
+  [54,26.0],[52,27.0],[50,28.0],[48.5,29.2],[47,30.5],
+  [46,32.0],[45,33.5],[44,35.0],[43.5,36.5],[44.5,38.0]
+ ]},
+ // エチオピア高原は北西部と南東部の高地塊に分割
+ {name:"エチオピア高原（北西部）",coordinates:[
+  [34.0,14.8],[35.0,15.8],[36.2,16.8],[37.8,17.4],[39.2,16.8],
+  [39.8,15.5],[39.4,14.0],[38.8,12.8],[38.0,11.5],[37.0,10.8],
+  [36.0,11.2],[35.2,12.0],[34.5,13.2],[34.0,14.8]
+ ]},
+ {name:"エチオピア高原（南東部）",coordinates:[
+  [38.0,10.5],[39.0,10.8],[40.0,10.4],[41.0,9.8],[42.0,9.0],
+  [42.5,8.0],[41.8,7.2],[40.8,6.8],[39.8,7.2],[39.0,8.0],
+  [38.4,9.0],[38.0,10.5]
+ ]},
+ // メキシコ高原：内陸高地の南北に長い輪郭
+ {name:"メキシコ高原",coordinates:[
+  [-109.5,31.5],[-107.5,32.0],[-105.5,31.8],[-103.5,31.2],
+  [-101.5,30.5],[-99.5,29.5],[-98.0,28.0],[-97.0,26.5],
+  [-97.5,24.8],[-98.5,23.2],[-100.0,22.0],[-101.5,21.0],
+  [-103.0,21.2],[-104.5,22.0],[-106.0,23.2],[-107.0,24.8],
+  [-108.0,26.5],[-109.0,28.0],[-110.0,29.5],[-109.5,31.5]
+ ]}
+];
+const terrainLines=[];
+
+function renderTerrainFeatures(){
+ if(terrainFeatureGroup)terrainFeatureGroup.remove();
+ terrainFeatureGroup=mapGroup.append("g")
+  .attr("class","terrain-features")
+  .style("display",terrainEnabled?"":"none")
+  .attr("pointer-events","none");
+
+ const geoPath=d3.geoPath(projection);
+ terrainFeatureGroup.selectAll("path.terrain-plateau")
+  .data(terrainPlateaus)
+  .join("path")
+  .attr("class","terrain-plateau")
+  .attr("d",d=>geoPath({type:"Polygon",coordinates:[d.coordinates]}))
+  .attr("fill","#c58b58")
+  .attr("fill-opacity",.22)
+  .attr("stroke","#edc18d")
+  .attr("stroke-opacity",.58)
+  .attr("stroke-width",.8)
+  .attr("vector-effect","non-scaling-stroke");
+
+}
+
+// ==========================================
+// 14. MAP DATA
+// ==========================================
+async function loadMap(){
+ let stage="地図データへの接続";
+ try{
+  const response=await fetch(
+   "https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json"
+  );
+  if(!response.ok)throw Error("HTTP "+response.status);
+
+  stage="地図データのJSON変換";
+  const topology=await response.json();
+
+  stage="国境データの変換";
+  const countries=topojson.feature(
+   topology,topology.objects.countries
+  );
+
+  stage="国境線の描画";
+  mapGroup.selectAll(".country")
+   .data(countries.features)
+   .join("path")
+   .attr("class","country")
+   .attr("d",path)
+   .attr("fill",terrainEnabled?"#829477":"#61757a")
+   .attr("fill-opacity",terrainEnabled?.42:1)
+   .attr("stroke",terrainEnabled?"#a6b39a":"#425960")
+   .attr("stroke-opacity",terrainEnabled?.82:1)
+   .attr("stroke-width",.5)
+   .attr("vector-effect","non-scaling-stroke")
+   .on("click",(event,d)=>{
+    event.stopPropagation();
+    selectObject(
+     d.properties.name||"地域",
+     "地理参照地域",
+     "現代の地理的な参照情報です。この境界は紀元前3000年の政治境界を意味しません。",
+     "地球上の地域"
+    );
+   });
+
+  stage="地形レイヤーの描画";
+  renderTerrainFeatures();
+
+  stage="歴史レイヤー・文化圏の描画";
+  renderHistory();
+
+  document.getElementById("maplabel").textContent=
+   "世界地図 · メソポタミアデータ読み込み完了";
+
+  document.getElementById("status").textContent=
+   "地理データ "+countries.features.length+
+   " 件 / メソポタミア遺跡 "+mesopotamianSites.length+
+   " 件 / 文化圏 "+historicalCultures.length+
+   " 件 / 政治組織 "+historicalPolities.length+" 件";
+
+ }catch(error){
+  console.error("WORLD DOMINION loadMap error:",stage,error);
+  document.getElementById("maplabel").textContent=
+   "地図処理エラー："+stage;
+  document.getElementById("status").textContent=
+   String(error?.message||error);
+ }
+}
+
+// ==========================================
+// 15. HISTORY CONTROLS
+// ==========================================
+document.querySelectorAll("[data-history]").forEach(button=>{
+ button.onclick=()=>{
+  historyMode=button.dataset.history;
+  document.querySelectorAll("[data-history]")
+   .forEach(b=>b.classList.remove("active"));
+  button.classList.add("active");
+  renderHistory();
+ };
+});
+
+document.querySelectorAll("[data-layer]").forEach(button=>{
+ button.onclick=()=>{
+  document.querySelectorAll("[data-layer]")
+   .forEach(b=>b.classList.remove("active"));
+  button.classList.add("active");
+
+  activeLayer=button.dataset.layer;
+  const modeMap={
+   physical:"all",
+   political:"politics",
+   culture:"cultures",
+   population:"settlements"
+  };
+  historyMode=modeMap[activeLayer];
+
+  document.querySelectorAll("[data-history]")
+   .forEach(b=>{
+    b.classList.toggle("active",b.dataset.history===historyMode);
+   });
+
+  const labels={
+   physical:"自然地理",
+   political:"政治組織",
+   culture:"文化圏",
+   population:"居住地域"
+  };
+  document.getElementById("maplabel").textContent=
+   "世界地図 · "+labels[activeLayer];
+
+  renderHistory();
+ };
+});
+
+// ==========================================
+// 16. MAP CONTROLS
+// ==========================================
+document.getElementById("reset").onclick=()=>{
+ svg.transition().duration(500)
+  .call(zoom.transform,d3.zoomIdentity);
+};
+
+document.getElementById("zoomIn").onclick=()=>{
+ svg.transition().duration(250).call(zoom.scaleBy,1.6);
+};
+document.getElementById("zoomOut").onclick=()=>{
+ svg.transition().duration(250).call(zoom.scaleBy,.7);
+};
+document.getElementById("plus").onclick=()=>{
+ svg.transition().duration(250).call(zoom.scaleBy,1.6);
+};
+document.getElementById("minus").onclick=()=>{
+ svg.transition().duration(250).call(zoom.scaleBy,.7);
+};
+
+// ==========================================
+// 17. TIME SYSTEM
+// ==========================================
+let year=-3000;
+let paused=true;
+let timer=null;
+
+function updateYear(){
+ const label=yearLabel();
+ document.getElementById("year").textContent=label;
+ document.getElementById("date").textContent=label;
+ document.getElementById("selectedYear").textContent=label;
+}
+
+function advanceYear(){
+ if(year>=2026)return;
+ const speed=Number(document.getElementById("speed").value);
+ year=Math.min(year+10*speed,2026);
+ updateYear();
+ renderHistory();
+}
+
+document.getElementById("next").onclick=advanceYear;
+
+function startTimer(){
+ clearInterval(timer);
+ timer=setInterval(()=>{
+  if(!paused)advanceYear();
+ },1000);
+}
+
+document.getElementById("pause").onclick=()=>{
+ paused=!paused;
+ document.getElementById("pause").textContent=paused?"▶":"Ⅱ";
+};
+
+document.getElementById("speed").onchange=startTimer;
+
+// ==========================================
+// 18. START
+// ==========================================
+updateSidebar();
+updateYear();
+// 文化圏グラデーションは地図データ取得に依存させず、起動時に必ず生成する。
+createCultureGradients();
+startTimer();
+loadMap();
+
+</script>
+</body>
+</html>
