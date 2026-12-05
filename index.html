@@ -1456,7 +1456,7 @@ function renderPolities(){
  const polityGroup=historyGroup.append("g")
   .attr("class","polity-render-group");
 
- // ぼかしを使わず、軽量な色面と輪郭を1つのパスで表示
+ // 国家領域は色面で塗りつぶし、境界線は細い実線にする
  polityGroup.selectAll("path.polity-core")
   .data(activePolities)
   .join("path")
@@ -1465,11 +1465,11 @@ function renderPolities(){
    ?path({type:"Feature",geometry:d.geometry})
    :path(polityPolygon(d)))
   .attr("fill",d=>d.color)
-  .attr("fill-opacity",.14)
-  .attr("stroke",d=>d.color)
-  .attr("stroke-opacity",.95)
-  .attr("stroke-width",1.6)
-  .attr("stroke-dasharray","5 3")
+  .attr("fill-opacity",.82)
+  .attr("stroke","#172832")
+  .attr("stroke-opacity",.72)
+  .attr("stroke-width",.65)
+  .attr("stroke-dasharray","none")
   .attr("vector-effect","non-scaling-stroke")
   .on("click",(event,d)=>{
    event.stopPropagation();
