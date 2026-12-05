@@ -232,26 +232,26 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.6.8 · Historical World Engine
+  Prototype 0.7.0 · World in 1500
  </div>
- <div id="date">紀元前3000年</div>
+ <div id="date">西暦1500年</div>
 </header>
 
 <main id="main">
 
 <aside class="panel left-panel">
  <div class="section">WORLD VIEW</div>
- <button class="nav active" data-layer="physical">🌍 自然地理</button>
- <button class="nav" data-layer="political">▦ 政治</button>
+ <button class="nav" data-layer="physical">🌍 自然地理</button>
+ <button class="nav active" data-layer="political">▦ 政治</button>
  <button class="nav" data-layer="culture">◉ 文化</button>
  <button class="nav" data-layer="population">♟ 居住・人口</button>
 
  <div class="section">HISTORICAL LAYERS</div>
- <button class="nav active" data-history="all">すべて表示</button>
+ <button class="nav" data-history="all">すべて表示</button>
  <button class="nav" data-history="cultures">文化圏</button>
  <button class="nav" data-history="cities">都市・集落</button>
  <button class="nav" data-history="settlements">居住地域</button>
- <button class="nav" data-history="politics">政治組織</button>
+ <button class="nav active" data-history="politics">政治組織</button>
  <button class="nav" data-history="trade">交易網</button>
  <button class="nav" data-history="none">非表示</button>
 
@@ -265,13 +265,13 @@ footer{
  <div style="font-size:11px;color:var(--muted);line-height:1.8">
   地理：Natural Earth<br>
   歴史：地域別データベース<br>
-  初期年代：紀元前3000年<br>
-  登録地域：メソポタミア
+  初期年代：西暦1500年<br>
+  政治境界：世界規模データ<br>参照スナップショット：1502年
  </div>
 </aside>
 
 <section id="mapbox">
- <div class="maplabel" id="maplabel">世界地図 · 読み込み中</div>
+ <div class="maplabel" id="maplabel">世界地図 · 1500年政治地図</div>
  <svg id="world"></svg>
  <button id="terrainToggle" class="terrain-toggle" type="button">⛰ 地形表示：OFF</button>
  <div class="terrain-note">地形表現 · Esri World Terrain Base</div>
@@ -292,7 +292,7 @@ footer{
  <div class="section">SELECTED OBJECT</div>
  <h2 id="name">世界地図</h2>
  <div class="stat"><span>対象</span><b id="kind">地球全体</b></div>
- <div class="stat"><span>年代</span><b id="selectedYear">紀元前3000年</b></div>
+ <div class="stat"><span>年代</span><b id="selectedYear">西暦1500年</b></div>
  <div class="stat"><span>地域</span><b id="selectedRegion">全世界</b></div>
 
  <div class="section">DETAILS</div>
@@ -326,7 +326,7 @@ footer{
 <footer>
  <button id="pause" style="width:43px">▶</button>
  <button id="next" style="width:85px">＋10年</button>
- <span id="year">紀元前3000年</span>
+ <span id="year">西暦1500年</span>
  <select id="speed">
   <option value="1">速度 ×1</option>
   <option value="2">速度 ×2</option>
@@ -804,7 +804,77 @@ const historicalPolities=[
   ],
   info:"ユーフラテス川中流域の都市的地域。マリは南部メソポタミアとシリア方面を結ぶ交通の要地だった。紀元前3000年頃の政治的な範囲は未確定。"
  }
-];
+ ];
+
+// ==========================================
+// 1500 CE WORLD POLITIES
+// Aligned Cliopatria v1.2 (CC BY 4.0), nearest snapshot: 1502
+// ==========================================
+let worldPolities1500=[];
+let polityDataStatus="";
+
+async function loadWorldPolities1500(){
+ const params=new URLSearchParams({
+  where:"Year = 1502 AND Type = 'POLITY'",
+  outFields:"Name,Color,Year,Type,AreaSqKM,Wikipedia,Wikidata",
+  returnGeometry:"true",
+  outSR:"4326",
+  resultRecordCount:"2000",
+  f:"geojson"
+ });
+ const url=
+  "https://services2.arcgis.com/wx8u046p68e0iGuj/arcgis/rest/services/Aligned_Cliopatria_v1_2_WGS84/FeatureServer/0/query?"+
+  params.toString();
+ const response=await fetch(url);
+ if(!response.ok)throw new Error("政治境界データ HTTP "+response.status);
+ const collection=await response.json();
+ if(collection.error)throw new Error(collection.error.message||"政治境界データの取得に失敗しました");
+ if(!Array.isArray(collection.features))throw new Error("政治境界データの形式が不正です");
+
+ const grouped=new Map();
+ collection.features.forEach(feature=>{
+  const p=feature.properties||feature.attributes||{};
+  const name=String(p.Name||"").trim();
+  const geometry=feature.geometry;
+  if(!name||p.Type!=="POLITY"||!geometry)return;
+  if(!grouped.has(name)){
+   let color=String(p.Color||"#82939a").replace(/^0x/i,"#");
+   if(!color.startsWith("#"))color="#"+color;
+   if(!/^#[0-9a-f]{6}$/i.test(color))color="#82939a";
+   grouped.set(name,{
+    id:"cliopatria-"+name.toLowerCase().replace(/[^a-z0-9]+/g,"-"),
+    name,
+    capital:"",
+    color,
+    start:1497,
+    end:1510,
+    confidence:"medium",
+    polygons:[],
+    sourceAreaSqKM:0,
+    wikipedia:p.Wikipedia||"",
+    wikidata:p.Wikidata||""
+   });
+  }
+  const item=grouped.get(name);
+  if(geometry.type==="Polygon")item.polygons.push(geometry.coordinates);
+  else if(geometry.type==="MultiPolygon")item.polygons.push(...geometry.coordinates);
+  if(Number.isFinite(Number(p.AreaSqKM)))item.sourceAreaSqKM+=Number(p.AreaSqKM);
+ });
+ worldPolities1500=[...grouped.values()].filter(d=>d.polygons.length>0).map(d=>{
+  const geometry={type:"MultiPolygon",coordinates:d.polygons};
+  const centroid=d3.geoCentroid(geometry);
+  return{
+   ...d,
+   geometry,
+   labelLon:Number.isFinite(centroid[0])?centroid[0]:0,
+   labelLat:Number.isFinite(centroid[1])?centroid[1]:0,
+   info:"1502年の政治境界スナップショットを、1500年の初期状態として近似表示しています。"+
+    "\\n\\n境界は歴史地図・史料に基づく再構成であり、前近代の支配範囲や辺境には不確実性があります。"
+  };
+ });
+ if(!worldPolities1500.length)throw new Error("1502年の政治組織が見つかりませんでした");
+ polityDataStatus="Cliopatria 1502年データ";
+}
 
 // ==========================================
 // PLAYER-CREATED NATIONS
@@ -974,8 +1044,8 @@ function createCultureGradients(){
 // ==========================================
 // 12. ZOOM AND MARKERS
 // ==========================================
-let historyMode="all";
-let activeLayer="physical";
+let historyMode="politics";
+let activeLayer="political";
 
 function updateScreenMarkers(transform){
  overlayGroup.selectAll("*").remove();
@@ -1017,11 +1087,11 @@ function updateScreenMarkers(transform){
  }
 
  if(showPolities){
-  historicalPolities.filter(isActive).forEach(d=>{
+  [...historicalPolities.filter(isActive),...worldPolities1500.filter(isActive)].forEach(d=>{
    const point=transform.apply(projection([d.labelLon,d.labelLat]));
    labelData.push({
     type:"polity",data:d,x:point[0],y:point[1],
-    fontSize:12,offset:20,anchor:"middle",priority:0
+    fontSize:11,offset:18,anchor:"middle",priority:0
    });
   });
   playerNations.forEach(d=>{
@@ -1236,15 +1306,19 @@ function selectPolity(d){
  selectObject(
   d.name,"政治的地域組織",
   d.info+
-  "\n\n中心都市："+d.capital+
+  (d.capital?"\n\n中心都市："+d.capital:"")+
   "\n対象年代："+yearLabel(d.start)+" ～ "+yearLabel(d.end)+
-  "\n\n領域は都市周辺の勢力圏を示す概略モデルです。",
-  "メソポタミア",d.confidence
+  (d.sourceAreaSqKM?"\nデータ上の面積：約"+Math.round(d.sourceAreaSqKM).toLocaleString("ja-JP")+" km²":"")+
+  "\n\n国境線は前近代の史料に基づく概略的な再構成です。",
+  d.region||"世界各地",d.confidence
  );
 }
 
 function renderPolities(){
- const activePolities=historicalPolities.filter(isActive);
+ const activePolities=[
+  ...historicalPolities.filter(isActive),
+  ...worldPolities1500.filter(isActive)
+ ];
 
  const polityGroup=historyGroup.append("g")
   .attr("class","polity-render-group");
@@ -1254,7 +1328,9 @@ function renderPolities(){
   .data(activePolities)
   .join("path")
   .attr("class","polity-core")
-  .attr("d",d=>path(polityPolygon(d)))
+  .attr("d",d=>d.geometry
+   ?path({type:"Feature",geometry:d.geometry})
+   :path(polityPolygon(d)))
   .attr("fill",d=>d.color)
   .attr("fill-opacity",.14)
   .attr("stroke",d=>d.color)
@@ -1444,17 +1520,25 @@ async function loadMap(){
   stage="地形レイヤーの描画";
   renderTerrainFeatures();
 
-  stage="歴史レイヤー・文化圏の描画";
+  stage="1500年の政治境界データの取得";
+  try{
+   await loadWorldPolities1500();
+  }catch(polityError){
+   polityDataStatus="政治境界データ取得失敗："+String(polityError?.message||polityError);
+   console.warn("WORLD DOMINION polity data:",polityError);
+  }
+
+  stage="歴史レイヤーの描画";
   renderHistory();
 
   document.getElementById("maplabel").textContent=
-   "世界地図 · メソポタミアデータ読み込み完了";
+   "世界地図 · 1500年政治地図";
 
   document.getElementById("status").textContent=
    "地理データ "+countries.features.length+
-   " 件 / メソポタミア遺跡 "+mesopotamianSites.length+
-   " 件 / 文化圏 "+historicalCultures.length+
-   " 件 / 政治組織 "+historicalPolities.length+" 件";
+   " 件 / 1500年政治組織 "+worldPolities1500.length+
+   " 件 / 文化圏データ "+historicalCultures.length+
+   " 件"+(polityDataStatus?" / "+polityDataStatus:"");
 
  }catch(error){
   console.error("WORLD DOMINION loadMap error:",stage,error);
@@ -1535,7 +1619,7 @@ document.getElementById("minus").onclick=()=>{
 // ==========================================
 // 17. TIME SYSTEM
 // ==========================================
-let year=-3000;
+let year=1500;
 let paused=true;
 let timer=null;
 
