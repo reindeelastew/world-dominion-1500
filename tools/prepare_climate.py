@@ -32,7 +32,7 @@ def resample_raster(url, label):
     with rasterio.Env(
         GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
         CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
-        GDAL_HTTP_MULTIRANGE="YES",
+        GDAL_HTTP_MULTIRANGE="NO",
         GDAL_CACHEMAX=512,
     ):
         with rasterio.open("/vsicurl/" + url) as src:
