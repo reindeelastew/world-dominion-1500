@@ -26,15 +26,13 @@ NODATA = -9999.0
 
 
 def resample_raster(url, label):
-    print(f"Opening CHELSA {label} raster through cloud-optimized GeoTIFF range requests...")
+    print(f"Opening CHELSA {label} raster (GDAL multirange disabled)...")
     # The source is a COG, so GDAL can request only the overview blocks needed
     # for the 0.1-degree output rather than downloading the full-resolution raster.
-    with rasterio.Env(
-        GDAL_DISABLE_READDIR_ON_OPEN="EMPTY_DIR",
-        CPL_VSIL_CURL_ALLOWED_EXTENSIONS=".tif",
-        GDAL_HTTP_MULTIRANGE="NO",
-        GDAL_CACHEMAX=512,
-    ):
+    # Match the minimal GDAL configuration verified in Colab.
+    # Avoid extra directory-listing / extension filters that can trigger
+    # incompatible HTTP requests against the CHELSA object-storage endpoint.
+    with rasterio.Env(GDAL_HTTP_MULTIRANGE="NO"):
         with rasterio.open("/vsicurl/" + url) as src:
             print("Source:", src.width, "x", src.height, "| CRS:", src.crs, "| nodata:", src.nodata)
             output = np.full((HEIGHT, WIDTH), NODATA, dtype=np.float32)
