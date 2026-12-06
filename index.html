@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.8.0</title>
+<title>WORLD DOMINION 0.8.1</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.0 · World in 1500
+  Prototype 0.8.1 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -541,31 +541,28 @@ async function loadTerrain(){
     if(!geo)continue;
     const lon=geo[0],lat=geo[1];
     if(lon < -180 || lon > 180 || lat < -85 || lat > 85)continue;
-    // 0.1度ラスタのクラス色を双線形補間し、投影後の境界を滑らかにする。
+    // 0.1度ラスタの周囲3×3セルをガウス重みで混色し、
+    // 分類境界の四角い段差を抑える。元データは変更・再生成しない。
     const fx=(lon+180)/360*srcW-.5;
     const fy=(85-lat)/170*srcH-.5;
     const x0=Math.floor(fx),y0=Math.floor(fy);
-    const tx=fx-x0,ty=fy-y0;
-    const xA=Math.max(0,Math.min(srcW-1,x0));
-    const xB=Math.max(0,Math.min(srcW-1,x0+1));
-    const yA=Math.max(0,Math.min(srcH-1,y0));
-    const yB=Math.max(0,Math.min(srcH-1,y0+1));
-    const samples=[
-     [xA,yA,(1-tx)*(1-ty)],
-     [xB,yA,tx*(1-ty)],
-     [xA,yB,(1-tx)*ty],
-     [xB,yB,tx*ty]
-    ];
+    const sigma=.85,invTwoSigma2=1/(2*sigma*sigma);
     let red=0,green=0,blue=0,total=0;
-    for(const [px,py,weight] of samples){
-     if(weight<=0)continue;
-     const classIndex=src[(py*srcW+px)*4];
-     const color=terrainPaletteRgb[classIndex];
-     if(!color)continue;
-     red+=color[0]*weight;
-     green+=color[1]*weight;
-     blue+=color[2]*weight;
-     total+=weight;
+    for(let oy=-1;oy<=1;oy++){
+     const py=Math.max(0,Math.min(srcH-1,y0+oy));
+     const dy=(y0+oy)-fy;
+     for(let ox=-1;ox<=1;ox++){
+      const px=Math.max(0,Math.min(srcW-1,x0+ox));
+      const dx=(x0+ox)-fx;
+      const weight=Math.exp(-(dx*dx+dy*dy)*invTwoSigma2);
+      const classIndex=src[(py*srcW+px)*4];
+      const color=terrainPaletteRgb[classIndex];
+      if(!color)continue;
+      red+=color[0]*weight;
+      green+=color[1]*weight;
+      blue+=color[2]*weight;
+      total+=weight;
+     }
     }
     if(total<.25)continue;
     const di=(y*outW+x)*4;
