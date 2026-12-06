@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.28</title>
+<title>WORLD DOMINION 1.1.29</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.28 · World in 1500
+  Prototype 1.1.29 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -839,12 +839,29 @@ async function renderTerrainForCurrentView(){
  }
  if(renderToken!==terrainRenderToken)return false;
  outputContext.putImageData(output,0,0);
+ // iPad SafariではSVG imageのhref設定後に画像デコード・描画が遅れて完了し、
+ // その間に次のタッチ移動が始まると古い表示範囲のラスタが後から現れることがある。
+ // DOMへ差し替える前に画像を先行デコードし、待機中に表示範囲が変わっていれば破棄する。
+ const rasterDataUrl=outputCanvas.toDataURL("image/png");
+ const decodedRaster=new Image();
+ decodedRaster.src=rasterDataUrl;
+ try{
+  if(decodedRaster.decode)await decodedRaster.decode();
+  else await new Promise((resolve,reject)=>{
+   decodedRaster.onload=resolve;
+   decodedRaster.onerror=()=>reject(new Error("GBLUラスタ画像のデコードに失敗しました"));
+  });
+ }catch(error){
+  if(renderToken!==terrainRenderToken)return false;
+  throw error;
+ }
+ if(renderToken!==terrainRenderToken)return false;
  terrainGroup.selectAll("image.terrain-raster").data([null]).join("image")
   .attr("class","terrain-raster")
   .attr("x",mapMinX).attr("y",mapMinY)
   .attr("width",mapSpanX).attr("height",mapSpanY)
   .attr("preserveAspectRatio","none")
-  .attr("href",outputCanvas.toDataURL("image/png"))
+  .attr("href",rasterDataUrl)
   .attr("pointer-events","none");
  // 地形グループの順序は変更しない。初期配置で気候・標高レイヤーより下にある。
  // ここでraise()すると、ズーム後の再描画時に環境レイヤーを覆ってしまう。
