@@ -1135,7 +1135,10 @@ checkStoredGblu();
     climateMode=next;
     if(climateReady)renderClimateRaster();
     if(!climateEnabled)setClimateMode(true);
-    else updateClimateLegend();
+    else{
+     updateClimateLegend();
+     document.getElementById("maplabel").textContent="世界地図 · 農業適性（環境条件による試算）";
+    }
     status.textContent="農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
    }catch(error){
     climateMode=previous;event.target.value=previous;
@@ -1145,7 +1148,11 @@ checkStoredGblu();
   }
   climateMode=next;
   if(climateReady)renderClimateRaster();
-  if(climateEnabled)updateClimateLegend();
+  if(climateEnabled){
+   updateClimateLegend();
+   const labels={temperature:"年平均気温",precipitation:"年間降水量",zones:"簡易気候帯",vegetation:"推定自然植生"};
+   document.getElementById("maplabel").textContent="世界地図 · "+(labels[climateMode]||"気候レイヤー");
+  }
  });
  checkStoredClimate();
 
