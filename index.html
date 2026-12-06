@@ -310,7 +310,11 @@ footer{
    <option value="precipitation">年間降水量</option>
    <option value="zones">簡易気候帯</option>
    <option value="vegetation">推定自然植生</option>
-    <option value="agriculture">農業適性（試作）</option>
+    <option value="agriculture">農業適性（総合）</option>
+   <option value="agriculture_wheat">小麦の栽培適性</option>
+   <option value="agriculture_rice">稲作適性</option>
+   <option value="agriculture_maize">トウモロコシの栽培適性</option>
+   <option value="agriculture_soy">大豆の栽培適性</option>
   </select>
  </div>
  <input id="climateFile" type="file" accept=".zip,application/zip" hidden>
@@ -991,31 +995,43 @@ checkStoredGblu();
    const i=(sy*3600+sx)*4,code=demPixels[i]*256+demPixels[i+1];
    return code===0?null:code-12001;
   }
+  function rangeSuitability(value,min,optMin,optMax,max){
+   if(value<=min||value>=max)return 0;
+   if(value<optMin)return (value-min)/(optMin-min)*100;
+   if(value<=optMax)return 100;
+   return (max-value)/(max-optMax)*100;
+  }
+  const cropProfiles={
+   agriculture_wheat:{name:"小麦",temp:[0,7,14,22],rain:[180,400,800,1500],maxElevation:2800},
+   agriculture_rice:{name:"米",temp:[10,20,25,32],rain:[500,1100,2000,3500],maxElevation:2200},
+   agriculture_maize:{name:"トウモロコシ",temp:[8,16,24,32],rain:[250,600,1100,2000],maxElevation:2800},
+   agriculture_soy:{name:"大豆",temp:[8,16,24,31],rain:[250,550,1000,1800],maxElevation:2400}
+  };
   function agricultureSuitabilityAt(sx,sy,temp,precip,lat){
    const gi=(sy*3600+sx)*4;
    if(temp===null||precip===null)return null;
    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);
    if(elevation===null||elevation<=0)return null;
-   const tempScore=temp<=-5||temp>=38?0:
-    temp<16?(temp+5)/21*100:temp<=24?100:(38-temp)/14*100;
-   const rainScore=precip<100||precip>3500?0:
-    precip<650?(precip-100)/550*100:
-    precip<=1400?100:(3500-precip)/2100*100;
-   const elevationScore=elevation<=1800?100:
-    elevation<3200?100-(elevation-1800)/1400*85:
-    elevation<4500?15-(elevation-3200)/1300*15:0;
-   const west=demElevationAt((sx+3599)%3600,sy);
-   const east=demElevationAt((sx+1)%3600,sy);
-   const north=demElevationAt(sx,Math.max(0,sy-1));
-   const south=demElevationAt(sx,Math.min(1699,sy+1));
+   const profile=cropProfiles[climateMode];
+   let tempScore,rainScore,elevationScore;
+   if(profile){
+    tempScore=rangeSuitability(temp,...profile.temp);
+    rainScore=rangeSuitability(precip,...profile.rain);
+    elevationScore=elevation<=profile.maxElevation?100:Math.max(0,100-(elevation-profile.maxElevation)/12);
+   }else{
+    tempScore=temp<=-5||temp>=38?0:temp<16?(temp+5)/21*100:temp<=24?100:(38-temp)/14*100;
+    rainScore=precip<100||precip>3500?0:precip<650?(precip-100)/550*100:precip<=1400?100:(3500-precip)/2100*100;
+    elevationScore=elevation<=1800?100:elevation<3200?100-(elevation-1800)/1400*85:elevation<4500?15-(elevation-3200)/1300*15:0;
+   }
+   const west=demElevationAt((sx+3599)%3600,sy),east=demElevationAt((sx+1)%3600,sy);
+   const north=demElevationAt(sx,Math.max(0,sy-1)),south=demElevationAt(sx,Math.min(1699,sy+1));
    let slopeScore=70;
    if(west!==null&&east!==null&&north!==null&&south!==null){
     const dx=(east-west)/(22264*Math.max(.08,Math.cos(lat*Math.PI/180)));
     const dy=(south-north)/22264;
     const slope=Math.atan(Math.sqrt(dx*dx+dy*dy))*180/Math.PI;
-    slopeScore=slope<=5?100:slope<=15?100-(slope-5)*4.5:
-     slope<=30?55-(slope-15)*3:Math.max(5,10-(slope-30));
+    slopeScore=slope<=5?100:slope<=15?100-(slope-5)*4.5:slope<=30?55-(slope-15)*3:Math.max(5,10-(slope-30));
    }
    return Math.max(0,Math.min(100,Math.round(tempScore*.38+rainScore*.38+elevationScore*.12+slopeScore*.12)));
   }
@@ -1025,7 +1041,7 @@ checkStoredGblu();
   }
   function renderClimateRaster(){
   if(!climateTempPixels||!climatePrecipPixels)return;
-  const outputScale=climateMode==="agriculture"?1:2;
+  const outputScale=climateMode.startsWith("agriculture")?1:2;
   const outW=width*outputScale,outH=height*outputScale,canvas=document.createElement("canvas");
   canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
@@ -1057,10 +1073,11 @@ checkStoredGblu();
   }else if(climateMode==="precipitation"){
    title.textContent="年間降水量";gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
    labels.textContent="少雨・乾燥　　→　　多雨・湿潤";
-  }else if(climateMode==="agriculture"){
-    title.textContent="農業適性（試作・0〜100）";
+  }else if(climateMode.startsWith("agriculture")){
+    const profile=cropProfiles[climateMode];
+    title.textContent=profile?profile.name+"の栽培適性（0〜100）":"農業適性・総合（0〜100）";
     gradient.style.background="linear-gradient(90deg,#915b40,#be9158,#deca7e,#97b86f,#3f8b56)";
-    labels.textContent="低い　　→　　高い（気候・標高・傾斜／土壌未考慮）";
+    labels.textContent="低い　　→　　高い（年平均気温・年間降水量・標高・傾斜）";
    }else if(climateMode==="vegetation"){
    title.textContent="推定自然植生";
    gradient.style.background="linear-gradient(90deg,#e2ebef,#b9c9be,#30695b,#c7b16f,#37805b,#18693f)";
@@ -1083,7 +1100,7 @@ checkStoredGblu();
    .attr("stroke-width",enabled ? 0.85 : 0.65);
   const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
-  if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode==="agriculture"?"世界地図 · 農業適性（環境条件による試算）":"世界地図 · 気候レイヤー（1981–2010）";}
+  if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":"世界地図 · 気候レイヤー（1981–2010）";}
   else document.getElementById("maplabel").textContent=terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importClimateZip(file){
@@ -1126,7 +1143,7 @@ checkStoredGblu();
  });
  document.getElementById("climateMode").addEventListener("change",async event=>{
   const previous=climateMode,next=event.target.value;
-  if(next==="agriculture"){
+  if(next.startsWith("agriculture")){
    const status=document.getElementById("status");
    status.textContent="農業適性を計算するため、気候・標高・GBLU地形データを準備しています…";
    event.target.disabled=true;
@@ -1137,7 +1154,7 @@ checkStoredGblu();
     if(!climateEnabled)setClimateMode(true);
     else{
      updateClimateLegend();
-     document.getElementById("maplabel").textContent="世界地図 · 農業適性（環境条件による試算）";
+     document.getElementById("maplabel").textContent="世界地図 · "+(cropProfiles[climateMode]?.name||"総合農業")+"適性";
     }
     status.textContent="農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
    }catch(error){
@@ -1150,7 +1167,7 @@ checkStoredGblu();
   if(climateReady)renderClimateRaster();
   if(climateEnabled){
    updateClimateLegend();
-   const labels={temperature:"年平均気温",precipitation:"年間降水量",zones:"簡易気候帯",vegetation:"推定自然植生"};
+   const labels={temperature:"年平均気温",precipitation:"年間降水量",zones:"簡易気候帯",vegetation:"推定自然植生",agriculture:"総合農業適性",agriculture_wheat:"小麦の栽培適性",agriculture_rice:"稲作適性",agriculture_maize:"トウモロコシの栽培適性",agriculture_soy:"大豆の栽培適性"};
    document.getElementById("maplabel").textContent="世界地図 · "+(labels[climateMode]||"気候レイヤー");
   }
  });
