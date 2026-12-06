@@ -1060,7 +1060,7 @@ checkStoredGblu();
   }else if(climateMode==="agriculture"){
     title.textContent="農業適性（試作・0〜100）";
     gradient.style.background="linear-gradient(90deg,#915b40,#be9158,#deca7e,#97b86f,#3f8b56)";
-    labels.textContent="低い　　→　　高い（気候・標高・傾斜）";
+    labels.textContent="低い　　→　　高い（気候・標高・傾斜／土壌未考慮）";
    }else if(climateMode==="vegetation"){
    title.textContent="推定自然植生";
    gradient.style.background="linear-gradient(90deg,#e2ebef,#b9c9be,#30695b,#c7b16f,#37805b,#18693f)";
@@ -1134,8 +1134,9 @@ checkStoredGblu();
     await prepareAgricultureInputs();
     climateMode=next;
     if(climateReady)renderClimateRaster();
-    if(climateEnabled)updateClimateLegend();
-    status.textContent="農業適性レイヤーを計算しました。気候・標高・地形条件による概略評価です。";
+    if(!climateEnabled)setClimateMode(true);
+    else updateClimateLegend();
+    status.textContent="農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
    }catch(error){
     climateMode=previous;event.target.value=previous;
     status.textContent="農業適性の計算にはCHELSA・ETOPO・GBLUの3データが必要です："+(error.message||String(error));
