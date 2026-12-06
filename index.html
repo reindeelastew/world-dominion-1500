@@ -600,11 +600,13 @@ function setTerrainMode(enabled){
  if(terrainFeatureGroup)terrainFeatureGroup.style("display","none");
  mapboxElement.classList.toggle("terrain-mode",enabled);
  mapGroup.selectAll("path.country")
-  .attr("fill",enabled?"#61757a":"#61757a")
+  .attr("fill","#61757a")
   .attr("fill-opacity",enabled?0:1)
   .attr("stroke",enabled?"#26343b":"#425960")
   .attr("stroke-opacity",enabled?.78:1)
   .attr("stroke-width",enabled?.48:.65);
+ historyGroup.selectAll("path.polity-core:not(.player-nation)")
+  .attr("fill-opacity",enabled?0:.82);
  const button=document.getElementById("terrainToggle");
  button.classList.toggle("active",enabled);
  button.textContent=enabled?"⛰ GBLU地形：ON":"⛰ GBLU地形：OFF";
@@ -1136,7 +1138,24 @@ async function loadWorldPolities1500(){
   if(Number.isFinite(Number(p.AreaSqKM)))item.sourceAreaSqKM+=Number(p.AreaSqKM);
  });
  worldPolities1500=[...grouped.values()].filter(d=>d.polygons.length>0).map(d=>{
-  const geometry={type:"MultiPolygon",coordinates:d.polygons};
+  // ArcGIS/GeoJSONのリング方向をD3の球面ポリゴン規則に統一する。
+  // 外周リングの向きが逆だと、国土ではなく「地球の残り全部」が塗られてしまう。
+  const normalizedPolygons=d.polygons.map(polygonRings=>{
+   const rings=polygonRings.map(ring=>{
+    const copy=ring.map(point=>[Number(point[0]),Number(point[1])]);
+    if(copy.length>2){
+     const first=copy[0],last=copy[copy.length-1];
+     if(first[0]!==last[0]||first[1]!==last[1])copy.push([...first]);
+    }
+    return copy;
+   });
+   const candidate={type:"Polygon",coordinates:rings};
+   if(d3.geoArea(candidate)>2*Math.PI){
+    return rings.map(ring=>ring.slice().reverse());
+   }
+   return rings;
+  }).filter(rings=>rings.length&&rings[0].length>=4);
+  const geometry={type:"MultiPolygon",coordinates:normalizedPolygons};
   const centroid=d3.geoCentroid(geometry);
   return{
    ...d,
@@ -1607,7 +1626,7 @@ function renderPolities(){
    ?path({type:"Feature",geometry:d.geometry})
    :path(polityPolygon(d)))
   .attr("fill",d=>d.color)
-  .attr("fill-opacity",.82)
+  .attr("fill-opacity",terrainEnabled?0:.82)
   .attr("stroke","#172832")
   .attr("stroke-opacity",.72)
   .attr("stroke-width",.65)
