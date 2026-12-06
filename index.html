@@ -1133,7 +1133,7 @@ checkStoredGblu();
    .attr("stroke-width",enabled ? 0.85 : 0.65);
   const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
-  if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":"世界地図 · 気候レイヤー（1981–2010）";}
+  if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":climateMode.startsWith("horse")?"世界地図 · "+(climateMode==="horse_husbandry"?"馬の飼育適性":"騎馬適性"):"世界地図 · 気候レイヤー（1981–2010）";}
   else document.getElementById("maplabel").textContent=terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importClimateZip(file){
