@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.8</title>
+<title>WORLD DOMINION 1.0.9</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -249,7 +249,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.8 · World in 1500
+  Prototype 1.0.9 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -993,6 +993,7 @@ checkStoredGblu();
   }
   function agricultureSuitabilityAt(sx,sy,temp,precip,lat){
    const gi=(sy*3600+sx)*4;
+   if(temp===null||precip===null)return null;
    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);
    if(elevation===null||elevation<=0)return null;
@@ -1024,12 +1025,13 @@ checkStoredGblu();
   }
   function renderClimateRaster(){
   if(!climateTempPixels||!climatePrecipPixels)return;
-  const outW=width*2,outH=height*2,canvas=document.createElement("canvas");
+  const outputScale=climateMode==="agriculture"?1:2;
+  const outW=width*outputScale,outH=height*outputScale,canvas=document.createElement("canvas");
   canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
   for(let y=0;y<outH;y++){
    for(let x=0;x<outW;x++){
-    const geo=projection.invert([(x+.5)/2,(y+.5)/2]);if(!geo)continue;
+    const geo=projection.invert([(x+.5)/outputScale,(y+.5)/outputScale]);if(!geo)continue;
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)/360*3600)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
