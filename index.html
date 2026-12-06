@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.23</title>
+<title>WORLD DOMINION 1.1.24</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -263,7 +263,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.23 · World in 1500
+  Prototype 1.1.24 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1040,7 +1040,6 @@ checkStoredGblu();
   const adjustedTemp=temp-elevation*0.006;
   let cls=vegetationClass(adjustedTemp,precip);
   if(elevation>=3500&&adjustedTemp>-5)return precip<350?16:15;
-  const gi=(sy*3600+sx)*4;
   const terrainCode=gbluSuitabilityPixels?gbluSuitabilityPixels[gi]:0;
   // 強い起伏のある高地では、連続した森林より山地の疎林・低木植生を優先。
   if(elevation>=1400&&terrainCode>=17&&[4,7,10,11,13,14].includes(cls))cls=17;
