@@ -518,23 +518,10 @@ async function loadTerrain(){
    .attr("href",outputCanvas.toDataURL("image/png"))
    .attr("pointer-events","none");
 
-  // 国土ポリゴンの上に地形画像を配置し、その上に国境線だけを描き直す。
-  // これにより、国土の塗りつぶしが地形色を覆うことを防ぐ。
+  // 地形画像を地図の前面に配置する。
+  // 現代の国境線は1500年シナリオには不要なので描き直さない。
   terrainGroup.raise();
   mapGroup.selectAll("g.terrain-boundaries").remove();
-  const boundaryGroup=mapGroup.append("g")
-   .attr("class","terrain-boundaries")
-   .attr("pointer-events","none");
-  const countryFeatures=mapGroup.selectAll("path.country").data();
-  boundaryGroup.selectAll("path")
-   .data(countryFeatures)
-   .join("path")
-   .attr("d",path)
-   .attr("fill","none")
-   .attr("stroke","#26343b")
-   .attr("stroke-opacity",.78)
-   .attr("stroke-width",.48)
-   .attr("vector-effect","non-scaling-stroke");
 
   terrainReady=true;
   terrainBlobAvailable=true;
@@ -602,9 +589,12 @@ function setTerrainMode(enabled){
  mapGroup.selectAll("path.country")
   .attr("fill","#61757a")
   .attr("fill-opacity",enabled?0:1)
-  .attr("stroke",enabled?"#26343b":"#425960")
-  .attr("stroke-opacity",enabled?.78:1)
-  .attr("stroke-width",enabled?.48:.65);
+  // Natural Earthの国別ポリゴンは陸地の下地としてのみ使用。
+  // 現代の国境線は1500年シナリオでは表示しない。
+  .attr("stroke","none")
+  .attr("stroke-opacity",0)
+  .attr("stroke-width",0);
+ mapGroup.selectAll("g.terrain-boundaries").remove();
  historyGroup.selectAll("path.polity-core:not(.player-nation)")
   .attr("fill-opacity",enabled?0:.82);
  const button=document.getElementById("terrainToggle");
@@ -1795,21 +1785,12 @@ async function loadMap(){
    .join("path")
    .attr("class","country")
    .attr("d",path)
-   .attr("fill",terrainEnabled?"#829477":"#61757a")
-   .attr("fill-opacity",terrainEnabled?.42:1)
-   .attr("stroke",terrainEnabled?"#a6b39a":"#425960")
-   .attr("stroke-opacity",terrainEnabled?.82:1)
-   .attr("stroke-width",.5)
-   .attr("vector-effect","non-scaling-stroke")
-   .on("click",(event,d)=>{
-    event.stopPropagation();
-    selectObject(
-     d.properties.name||"地域",
-     "地理参照地域",
-     "現代の地理的な参照情報です。この境界は紀元前3000年の政治境界を意味しません。",
-     "地球上の地域"
-    );
-   });
+   .attr("fill","#61757a")
+   .attr("fill-opacity",terrainEnabled?0:1)
+   // 現代の国別境界は描かず、陸地のベース形状だけを利用する。
+   .attr("stroke","none")
+   .attr("stroke-opacity",0)
+   .attr("stroke-width",0);
 
   stage="地形レイヤーの描画";
   renderTerrainFeatures();
