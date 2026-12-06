@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.8.9</title>
+<title>WORLD DOMINION 0.9.0</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.9 · World in 1500
+  Prototype 0.9.0 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -505,13 +505,28 @@ function openGbluDB(){
  });
 }
 
+const GBLU_META_KEY="gblu-meta";
+const GBLU_META_VALUE={format:"GBLU-v1.1",width:14400,height:6800,resolution:0.025};
+
 async function getStoredGbluBlob(){
  const db=await openGbluDB();
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(GBLU_STORE_NAME,"readonly");
-  const request=tx.objectStore(GBLU_STORE_NAME).get(GBLU_KEY);
-  request.onsuccess=()=>{const value=request.result||null;db.close();resolve(value);};
-  request.onerror=()=>{db.close();reject(request.error);};
+  const store=tx.objectStore(GBLU_STORE_NAME);
+  const blobRequest=store.get(GBLU_KEY);
+  const metaRequest=store.get(GBLU_META_KEY);
+  tx.oncomplete=()=>{
+   const blob=blobRequest.result||null;
+   const meta=metaRequest.result||null;
+   db.close();
+   const valid=!!blob&&!!meta&&
+    meta.format===GBLU_META_VALUE.format&&
+    meta.width===GBLU_META_VALUE.width&&
+    meta.height===GBLU_META_VALUE.height&&
+    meta.resolution===GBLU_META_VALUE.resolution;
+   resolve(valid?blob:null);
+  };
+  tx.onerror=()=>{db.close();reject(tx.error||new Error("GBLU保存データを確認できません"));};
  });
 }
 
@@ -519,7 +534,9 @@ async function saveGbluBlob(blob){
  const db=await openGbluDB();
  return new Promise((resolve,reject)=>{
   const tx=db.transaction(GBLU_STORE_NAME,"readwrite");
-  tx.objectStore(GBLU_STORE_NAME).put(blob,GBLU_KEY);
+  const store=tx.objectStore(GBLU_STORE_NAME);
+  store.put(blob,GBLU_KEY);
+  store.put(GBLU_META_VALUE,GBLU_META_KEY);
   tx.oncomplete=()=>{db.close();resolve(true);};
   tx.onerror=()=>{db.close();reject(tx.error||new Error("地形データを保存できません"));};
  });
@@ -527,9 +544,42 @@ async function saveGbluBlob(blob){
 
 async function checkStoredGblu(){
  try{
-  terrainBlobAvailable=!!(await getStoredGbluBlob());
+  const db=await openGbluDB();
+  const valid=await new Promise((resolve,reject)=>{
+   const tx=db.transaction(GBLU_STORE_NAME,"readonly");
+   const store=tx.objectStore(GBLU_STORE_NAME);
+   const blobRequest=store.get(GBLU_KEY);
+   const metaRequest=store.get(GBLU_META_KEY);
+   tx.oncomplete=()=>{
+    const blob=blobRequest.result||null;
+    const meta=metaRequest.result||null;
+    resolve(!!blob&&!!meta&&meta.format===GBLU_META_VALUE.format&&
+     meta.width===GBLU_META_VALUE.width&&meta.height===GBLU_META_VALUE.height&&
+     meta.resolution===GBLU_META_VALUE.resolution);
+   };
+   tx.onerror=()=>reject(tx.error);
+  });
+  db.close();
+  terrainBlobAvailable=valid;
+  if(!valid){
+   // 旧0.1度版など、形式情報のない保存データは再利用しない。
+   const cleanupDb=await openGbluDB();
+   await new Promise((resolve,reject)=>{
+    const tx=cleanupDb.transaction(GBLU_STORE_NAME,"readwrite");
+    const store=tx.objectStore(GBLU_STORE_NAME);
+    store.delete(GBLU_KEY);
+    store.delete(GBLU_META_KEY);
+    tx.oncomplete=resolve;
+    tx.onerror=()=>reject(tx.error);
+   });
+   cleanupDb.close();
+  }
   document.getElementById("terrainToggle").textContent=
    terrainBlobAvailable?"⛰ GBLU地形：OFF":"⛰ GBLU地形を読み込む";
+  if(!terrainBlobAvailable){
+   document.getElementById("status").textContent=
+    "以前のGBLUデータ（旧解像度を含む）を無効化しました。0.025度版ZIPを読み込んでください。";
+  }
  }catch(error){
   console.warn("GBLU storage check:",error);
  }
