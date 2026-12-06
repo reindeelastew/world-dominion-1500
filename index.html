@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.7</title>
+<title>WORLD DOMINION 1.1.8</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -256,7 +256,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.7 · World in 1500
+  Prototype 1.1.8 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -787,6 +787,7 @@ async function renderTerrainForCurrentView(){
   .attr("href",outputCanvas.toDataURL("image/png"))
   .attr("pointer-events","none");
  terrainGroup.raise();
+ if(riversEnabled)riverGroup.raise();
  mapGroup.selectAll("g.terrain-boundaries").remove();
  return true;
 }
@@ -875,6 +876,7 @@ function setTerrainMode(enabled){
  button.classList.toggle("active",enabled);
  button.textContent=enabled?"⛰ GBLU地形：ON":"⛰ GBLU地形：OFF";
  if(climateEnabled)climateGroup.raise();
+ if(riversEnabled)riverGroup.raise();
  document.getElementById("maplabel").textContent=
   climateEnabled?"世界地図 · 気候レイヤー（1981–2010）":
   enabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
@@ -1141,7 +1143,7 @@ checkStoredGblu();
   ctx.putImageData(image,0,0);climateGroup.selectAll("*").remove();
   climateGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height)
    .attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
-  climateGroup.raise();updateClimateLegend();
+  climateGroup.raise();if(riversEnabled)riverGroup.raise();updateClimateLegend();
  }
  function updateClimateLegend(){
   const title=document.getElementById("climateLegendTitle"),gradient=document.getElementById("climateGradient"),labels=document.getElementById("climateLegendLabels");
@@ -1182,7 +1184,7 @@ checkStoredGblu();
    .attr("stroke-width",enabled ? 0.85 : 0.65);
   const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
-  if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":climateMode.startsWith("horse")?"世界地図 · "+(climateMode==="horse_husbandry"?"馬の飼育適性":"騎馬適性"):"世界地図 · 気候レイヤー（1981–2010）";}
+  if(enabled){climateGroup.raise();if(riversEnabled)riverGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":climateMode.startsWith("horse")?"世界地図 · "+(climateMode==="horse_husbandry"?"馬の飼育適性":"騎馬適性"):"世界地図 · 気候レイヤー（1981–2010）";}
   else document.getElementById("maplabel").textContent=terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importClimateZip(file){
@@ -1319,7 +1321,7 @@ checkStoredGblu();
   if(token!==demRenderToken)return false;
   ctx.putImageData(image,0,0);demGroup.selectAll("*").remove();
   demGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
-  demGroup.raise();updateDemLegend();return true;
+  demGroup.raise();if(riversEnabled)riverGroup.raise();updateDemLegend();return true;
  }
  function updateDemLegend(){
   document.getElementById("climateLegendTitle").textContent="標高・海底地形";
@@ -1335,7 +1337,7 @@ checkStoredGblu();
   historyGroup.selectAll("path.polity-core:not(.player-nation)").attr("fill-opacity",(enabled||terrainEnabled||climateEnabled)?0:.82);
   const button=document.getElementById("demToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"⛰ 標高レイヤー：ON":"⛰ 標高レイヤー：OFF";
-  if(enabled){demGroup.raise();historyGroup.raise();updateDemLegend();document.getElementById("maplabel").textContent="世界地図 · 標高・海底地形";}
+  if(enabled){demGroup.raise();if(riversEnabled)riverGroup.raise();historyGroup.raise();updateDemLegend();document.getElementById("maplabel").textContent="世界地図 · 標高・海底地形";}
   else document.getElementById("maplabel").textContent=climateEnabled?"世界地図 · 気候レイヤー（1981–2010）":terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importDemZip(file){
