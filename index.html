@@ -467,6 +467,7 @@ for(const offset of [-2,-1,1,2]){
  worldCopies.push(copy);
 }
 syncWorldCopies();
+updateWorldCopyTransforms(d3.zoomIdentity);
 const worldCopyObserver=new MutationObserver(records=>{
  const relevant=records.some(record=>!(record.target===rootGroup.node()&&record.type==="attributes"&&record.attributeName==="transform"));
  if(relevant)syncWorldCopies();
