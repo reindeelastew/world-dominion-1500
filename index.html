@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.24</title>
+<title>WORLD DOMINION 1.1.25</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -151,6 +151,9 @@ button:hover,button.active{
  border-radius:6px;font-size:12px;
  pointer-events:none;z-index:10;
 }
+.quality-controls{position:absolute;top:12px;right:62px;z-index:13;display:flex;align-items:center;gap:5px;background:#142b38e8;border:1px solid var(--line);border-radius:6px;padding:5px 7px;color:#d9e4e7;font-size:11px}
+.quality-controls select{font-size:11px;padding:5px 7px;background:#182936ed;max-width:112px}
+
 .sidebar-toggle{
  position:absolute;top:18px;z-index:50;
  width:38px;height:38px;padding:0;
@@ -263,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.24 · World in 1500
+  Prototype 1.1.25 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -315,6 +318,7 @@ footer{
 
 <section id="mapbox">
  <div class="maplabel" id="maplabel">世界地図 · 1500年政治地図</div>
+ <div class="quality-controls"><label for="renderQuality">画質</label><select id="renderQuality" aria-label="描画画質"><option value="high">高画質</option><option value="low">低画質（軽量）</option></select></div>
  <svg id="world"></svg>
  <button id="terrainToggle" class="terrain-toggle" type="button">⛰ GBLU地形を読み込む</button>
  <input id="terrainFile" type="file" accept=".zip,application/zip" hidden>
@@ -447,6 +451,15 @@ document.getElementById("toggleRight").onclick=()=>{
 // ==========================================
 const svg=d3.select("#world");
 const width=1200,height=650;
+let renderQuality="high";
+const renderQualityScale=()=>renderQuality==="low"?.5:1;
+document.getElementById("renderQuality").addEventListener("change",event=>{
+ renderQuality=event.target.value==="low"?"low":"high";
+ document.getElementById("status").textContent=renderQuality==="low"?"低画質モード：描画解像度を下げています。":"高画質モード：通常の描画解像度です。";
+ if(terrainReady)renderTerrainForCurrentView().catch(error=>console.error("GBLU quality render failed:",error));
+ if(climateReady)renderClimateRaster();
+ if(demReady&&demEnabled)renderDemRaster().catch(error=>console.error("DEM quality render failed:",error));
+});
 
 // 正距円筒図法：極まで有限の高さで表示でき、経度方向の周期も一定。
 const projection=d3.geoEquirectangular()
@@ -762,7 +775,7 @@ async function renderTerrainForCurrentView(){
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
  const sourceCropHeight=sourceBottom-sourceTop+1;
  // 元のGBLU解像度を維持する。画面サイズに合わせた縮小は行わない。
- const cropWidth=srcW;
+ const cropWidth=Math.max(1,Math.floor(srcW*renderQualityScale()));
  const cropHeight=sourceCropHeight;
  const cropCanvas=document.createElement("canvas");
  cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
@@ -773,7 +786,7 @@ async function renderTerrainForCurrentView(){
   0,0,cropWidth,cropHeight);
  const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
  // 2倍解像度で描画し、表示時に縮小することで分類境界の斜め部分をアンチエイリアスする。
- const outputScale=1,outW=width*outputScale,outH=height*outputScale;
+ const outputScale=renderQualityScale(),outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale));
  const outputCanvas=document.createElement("canvas");
  outputCanvas.width=outW;outputCanvas.height=outH;
  const outputContext=outputCanvas.getContext("2d");
@@ -1235,8 +1248,9 @@ checkStoredGblu();
   function horseSuitabilityColor(score){return score===null?null:interpolateClimateColor([[137,72,58],[190,127,75],[224,202,132],[154,190,112],[45,133,82]],score,0,100);}
   function renderClimateRaster(){
   if(!climateTempPixels||!climatePrecipPixels)return;
-  const outputScale=(climateMode==="carrying_capacity"||climateMode.startsWith("agriculture")||climateMode.startsWith("horse"))?1:2;
-  const outW=width*outputScale,outH=height*outputScale,canvas=document.createElement("canvas");
+  const baseOutputScale=(climateMode==="carrying_capacity"||climateMode.startsWith("agriculture")||climateMode.startsWith("horse"))?1:2;
+  const outputScale=baseOutputScale*renderQualityScale();
+  const outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale)),canvas=document.createElement("canvas");
   canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
   for(let y=0;y<outH;y++){
@@ -1477,7 +1491,7 @@ async function renderPopulationRaster(){
    await new Promise(resolve=>requestAnimationFrame(resolve));
   }
   for(let x=0;x<width;x++){
-   const geo=projection.invert([x+.5,y+.5]);if(!geo)continue;
+   const geo=projection.invert([(x+.5)/qualityScale,(y+.5)/qualityScale]);if(!geo)continue;
    const lon=geo[0],lat=geo[1];
    if(lon < -180||lon > 180||lat < -89.95||lat > 89.95)continue;
    const sx=Math.min(4319,Math.max(0,Math.floor((lon+180)*12)));
@@ -1634,7 +1648,7 @@ checkStoredPopulation();
  }
  async function renderDemRaster(){
   if(!demPixels)return false;
-  const token=++demRenderToken,outW=width,outH=height;
+  const token=++demRenderToken,qualityScale=renderQualityScale(),outW=Math.max(1,Math.floor(width*qualityScale)),outH=Math.max(1,Math.floor(height*qualityScale));
   const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
   for(let y=0;y<outH;y++){
