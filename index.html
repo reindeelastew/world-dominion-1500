@@ -597,51 +597,39 @@ async function loadTerrain(){
 
 async function importGbluZip(file){
  const button=document.getElementById("terrainToggle");
+ const status=document.getElementById("status");
  button.disabled=true;
- button.textContent="⛰ GBLUデータ確認中…";
+ button.textContent="⛰ ZIPを取り込み中…";
  try{
   if(!window.JSZip)throw new Error("ZIP展開ライブラリを読み込めません");
+  status.textContent="ZIPを開いています…";
   const zip=await JSZip.loadAsync(file);
   const pngFile=zip.file("gblu_0.025deg.png");
   const legendFile=zip.file("gblu_legend.json");
   if(!pngFile||!legendFile)throw new Error("ZIP内にgblu_0.025deg.pngまたはgblu_legend.jsonがありません");
+  status.textContent="地形データの情報を確認しています…";
   const legend=JSON.parse(await legendFile.async("text"));
   if(legend.width!==14400||legend.height!==6800||legend.resolution_degrees!==0.025){
    throw new Error("このGBLUデータは想定している14400×6800・0.025度版ではありません");
   }
+  status.textContent="PNGデータを展開しています…";
   const pngBlob=await pngFile.async("blob");
-  const testUrl=URL.createObjectURL(pngBlob);
-  try{
-   const testImage=new Image();
-   await new Promise((resolve,reject)=>{
-    testImage.onload=resolve;
-    testImage.onerror=()=>reject(new Error("ZIP内の地形画像が壊れているようです"));
-    testImage.src=testUrl;
-   });
-   if(testImage.naturalWidth!==14400||testImage.naturalHeight!==6800){
-    throw new Error("地形画像のサイズが14400×6800ではありません");
-   }
-  }finally{
-   URL.revokeObjectURL(testUrl);
-  }
+  if(!pngBlob.size)throw new Error("ZIP内の地形PNGが空です");
+  status.textContent="ブラウザ内の保存領域に地形データを保存しています…";
   await saveGbluBlob(pngBlob);
   terrainBlobAvailable=true;
   terrainReady=false;
-  const ok=await loadTerrain();
-  if(!ok)throw new Error("地形レイヤーを作成できません");
-  setTerrainMode(true);
-  document.getElementById("status").textContent=
-   "GBLU v1.1の地形データを登録しました（14400×6800・0.025度）";
+  terrainGroup.selectAll("*").remove();
+  status.textContent=
+   "GBLU v1.1を保存しました（14,400×6,800・0.025度）。「GBLU地形：OFF」を押すと地図への描画を開始します。";
+  button.textContent="⛰ GBLU地形：OFF";
  }catch(error){
-  console.error("GBLU import failed:",error);
-  button.textContent="⛰ GBLU読み込み失敗";
-  document.getElementById("status").textContent=error.message||"GBLUデータを読み込めませんでした";
+  console.error("GBLU ZIP import failed:",error);
+  button.textContent="⛰ ZIP取り込み失敗";
+  status.textContent="ZIP取り込み段階で失敗：" +(error.message||String(error));
  }finally{
   button.disabled=false;
   document.getElementById("terrainFile").value="";
-  if(!terrainEnabled){
-   button.textContent=terrainBlobAvailable?"⛰ GBLU地形：OFF":"⛰ GBLU地形を読み込む";
-  }
  }
 }
 
@@ -688,9 +676,9 @@ document.getElementById("terrainToggle").onclick=async()=>{
   await loadTerrain();
   setTerrainMode(true);
  }catch(error){
-  console.error(error);
-  document.getElementById("status").textContent=error.message||"GBLU地形を読み込めませんでした";
-  document.getElementById("terrainToggle").textContent="⛰ GBLU読み込み失敗";
+  console.error("GBLU render failed:",error);
+  document.getElementById("status").textContent="保存済みGBLUの描画段階で失敗：" +(error.message||String(error));
+  document.getElementById("terrainToggle").textContent="⛰ GBLU描画失敗";
  }finally{
   document.getElementById("terrainToggle").disabled=false;
  }
