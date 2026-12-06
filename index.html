@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.1</title>
+<title>WORLD DOMINION 1.1.2</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -249,7 +249,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.1 · World in 1500
+  Prototype 1.1.2 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -315,6 +315,8 @@ footer{
    <option value="agriculture_rice">稲作適性</option>
    <option value="agriculture_maize">トウモロコシの栽培適性</option>
    <option value="agriculture_soy">大豆の栽培適性</option>
+   <option value="horse_husbandry">馬の飼育適性</option>
+   <option value="horse_cavalry">騎馬適性</option>
   </select>
  </div>
  <input id="climateFile" type="file" accept=".zip,application/zip" hidden>
@@ -1039,9 +1041,34 @@ checkStoredGblu();
    if(score===null)return null;
    return interpolateClimateColor([[145,91,64],[190,145,88],[222,202,126],[151,184,111],[63,139,86]],score,0,100);
   }
+  // 馬・騎馬適性はCHELSA気候、ETOPO標高、GBLU地形分類から算出する自然環境指標。
+  const horseForageScores=[0,30,45,95,55,100,100,45,75,65,45,35,85,30,15];
+  function terrainRuggednessScore(code){return code<=5?100:code<=8?90:code<=11?75:code<=14?55:code<=17?32:code<=20?15:5;}
+  function terrainSlopeScore(sx,sy,lat){
+   const w=demElevationAt((sx+3599)%3600,sy),e=demElevationAt((sx+1)%3600,sy),n=demElevationAt(sx,Math.max(0,sy-1)),so=demElevationAt(sx,Math.min(1699,sy+1));
+   if(w===null||e===null||n===null||so===null)return 65;
+   const dx=(e-w)/(22264*Math.max(.08,Math.cos(lat*Math.PI/180))),dy=(so-n)/22264;
+   const slope=Math.atan(Math.sqrt(dx*dx+dy*dy))*180/Math.PI;
+   return slope<=4?100:slope<=10?100-(slope-4)*3:slope<=20?82-(slope-10)*5.2:slope<=35?30-(slope-20)*1.5:5;
+  }
+  function horseSuitabilityAt(sx,sy,temp,precip,lat,mode){
+   const gi=(sy*3600+sx)*4;
+   if(temp===null||precip===null||!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
+   const elevation=demElevationAt(sx,sy);if(elevation===null||elevation<=0)return null;
+   const veg=vegetationClass(temp,precip),forage=horseForageScores[veg]??35;
+   const t=rangeSuitability(temp,-22,3,16,32),rain=rangeSuitability(precip,80,300,1000,2600);
+   const elev=elevation<=2200?100:elevation<3800?100-(elevation-2200)/16:0;
+   const rough=terrainRuggednessScore(gbluSuitabilityPixels[gi]);
+   if(mode==="horse_husbandry")return Math.round(t*.27+rain*.23+forage*.34+elev*.10+rough*.06);
+   const slope=terrainSlopeScore(sx,sy,lat);
+   const open=veg===3||veg===5||veg===6?100:veg===8||veg===9||veg===12?82:veg===1||veg===2?45:veg===4||veg===7||veg===10||veg===11?38:veg===13?25:veg===14?12:8;
+   const climate=t*.45+rangeSuitability(precip,40,180,900,3000)*.55;
+   return Math.round(rough*.34+slope*.28+open*.23+climate*.10+elev*.05);
+  }
+  function horseSuitabilityColor(score){return score===null?null:interpolateClimateColor([[137,72,58],[190,127,75],[224,202,132],[154,190,112],[45,133,82]],score,0,100);}
   function renderClimateRaster(){
   if(!climateTempPixels||!climatePrecipPixels)return;
-  const outputScale=climateMode.startsWith("agriculture")?1:2;
+  const outputScale=(climateMode.startsWith("agriculture")||climateMode.startsWith("horse"))?1:2;
   const outW=width*outputScale,outH=height*outputScale,canvas=document.createElement("canvas");
   canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
@@ -1055,7 +1082,9 @@ checkStoredGblu();
     const temp=climateTemperatureAt(si),precip=climatePrecipitationAt(si);
      const color=climateMode.startsWith("agriculture")
       ?agricultureColor(agricultureSuitabilityAt(sx,sy,temp,precip,lat))
-      :climateColor(temp,precip);
+      :climateMode.startsWith("horse")
+       ?horseSuitabilityColor(horseSuitabilityAt(sx,sy,temp,precip,lat,climateMode))
+       :climateColor(temp,precip);
      if(!color)continue;
     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=238;
    }
@@ -1078,6 +1107,10 @@ checkStoredGblu();
     title.textContent=profile?profile.name+"の栽培適性（0〜100）":"農業適性・総合（0〜100）";
     gradient.style.background="linear-gradient(90deg,#915b40,#be9158,#deca7e,#97b86f,#3f8b56)";
     labels.textContent="低い　　→　　高い（年平均気候・標高・傾斜／季節性・土壌・灌漑は未考慮）";
+   }else if(climateMode.startsWith("horse")){
+    title.textContent=climateMode==="horse_husbandry"?"馬の飼育適性（0〜100）":"騎馬適性（0〜100）";
+    gradient.style.background="linear-gradient(90deg,#89483a,#be7f4b,#e0ca84,#9abe70,#2d8552)";
+    labels.textContent=climateMode==="horse_husbandry"?"低い　　→　　高い（気候・推定草地・標高・地形）":"低い　　→　　高い（地形の平坦さ・傾斜・植生・気候）";
    }else if(climateMode==="vegetation"){
    title.textContent="推定自然植生";
    gradient.style.background="linear-gradient(90deg,#e2ebef,#b9c9be,#30695b,#c7b16f,#37805b,#18693f)";
@@ -1143,9 +1176,9 @@ checkStoredGblu();
  });
  document.getElementById("climateMode").addEventListener("change",async event=>{
   const previous=climateMode,next=event.target.value;
-  if(next.startsWith("agriculture")){
+  if(next.startsWith("agriculture")||next.startsWith("horse")){
    const status=document.getElementById("status");
-   status.textContent="農業適性を計算するため、気候・標高・GBLU地形データを準備しています…";
+   status.textContent="適性を計算するため、CHELSA気候・ETOPO標高・GBLU地形データを準備しています…";
    event.target.disabled=true;
    try{
     await prepareAgricultureInputs();
@@ -1154,12 +1187,12 @@ checkStoredGblu();
     if(!climateEnabled)setClimateMode(true);
     else{
      updateClimateLegend();
-     document.getElementById("maplabel").textContent="世界地図 · "+(cropProfiles[climateMode]?.name||"総合農業")+"適性";
+     document.getElementById("maplabel").textContent=next==="horse_husbandry"?"世界地図 · 馬の飼育適性":next==="horse_cavalry"?"世界地図 · 騎馬適性":"世界地図 · "+(cropProfiles[climateMode]?.name||"総合農業")+"適性";
     }
-    status.textContent="農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
+    status.textContent=next.startsWith("horse")?"馬の適性レイヤーを計算しました。自然環境に基づく概算で、飼育技術・歴史・社会条件は含みません。":"農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
    }catch(error){
     climateMode=previous;event.target.value=previous;
-    status.textContent="農業適性の計算にはCHELSA・ETOPO・GBLUの3データが必要です："+(error.message||String(error));
+    status.textContent="この適性レイヤーにはCHELSA・ETOPO・GBLUの3データが必要です："+(error.message||String(error));
    }finally{event.target.disabled=false;}
    return;
   }
@@ -1167,7 +1200,7 @@ checkStoredGblu();
   if(climateReady)renderClimateRaster();
   if(climateEnabled){
    updateClimateLegend();
-   const labels={temperature:"年平均気温",precipitation:"年間降水量",zones:"簡易気候帯",vegetation:"推定自然植生",agriculture:"総合農業適性",agriculture_wheat:"小麦の栽培適性",agriculture_rice:"稲作適性",agriculture_maize:"トウモロコシの栽培適性",agriculture_soy:"大豆の栽培適性"};
+   const labels={temperature:"年平均気温",precipitation:"年間降水量",zones:"簡易気候帯",vegetation:"推定自然植生",agriculture:"総合農業適性",agriculture_wheat:"小麦の栽培適性",agriculture_rice:"稲作適性",agriculture_maize:"トウモロコシの栽培適性",agriculture_soy:"大豆の栽培適性",horse_husbandry:"馬の飼育適性",horse_cavalry:"騎馬適性"};
    document.getElementById("maplabel").textContent="世界地図 · "+(labels[climateMode]||"気候レイヤー");
   }
  });
