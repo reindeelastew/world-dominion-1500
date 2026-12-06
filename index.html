@@ -1267,7 +1267,7 @@ checkStoredGblu();
     if(!climateEnabled)setClimateMode(true);
     else{
      updateClimateLegend();
-     document.getElementById("maplabel").textContent=next==="horse_husbandry"?"世界地図 · 馬の飼育適性":next==="horse_cavalry"?"世界地図 · 騎馬適性":"世界地図 · "+(cropProfiles[climateMode]?.name||"総合農業")+"適性";
+     document.getElementById("maplabel").textContent=next==="vegetation"?"世界地図 · 推定自然植生":next==="horse_husbandry"?"世界地図 · 馬の飼育適性":next==="horse_cavalry"?"世界地図 · 騎馬適性":"世界地図 · "+(cropProfiles[climateMode]?.name||"総合農業")+"適性";
     }
     status.textContent=next==="vegetation"?"植生レイヤーを更新しました。気候・標高・地形起伏を使った概算です（土壌・季節性・人為的改変は未反映）。":next.startsWith("horse")?"馬の適性レイヤーを計算しました。自然環境に基づく概算で、飼育技術・歴史・社会条件は含みません。":"農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
    }catch(error){
