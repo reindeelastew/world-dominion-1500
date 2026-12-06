@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.27</title>
+<title>WORLD DOMINION 1.1.28</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.27 · World in 1500
+  Prototype 1.1.28 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -2605,6 +2605,10 @@ const zoom=d3.zoom()
  .scaleExtent([1,40])
  .on("zoom",event=>{
   mapGestureActive=true;
+  // 移動中に開始済みのラスタ描画が古い表示範囲で完了しないよう即時キャンセル。
+  // 描画結果が遅れて追加されると、旧座標の地図片が一瞬現れて跳ね戻ったように見える。
+  terrainRenderToken++;
+  demRenderToken++;
   rootGroup.attr("transform",event.transform);
   updateWorldCopyTransforms(event.transform);
   // マーカー再配置はフレーム単位にまとめ、連続入力中のレイアウト負荷を抑える。
