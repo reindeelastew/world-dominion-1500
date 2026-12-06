@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.9.2</title>
+<title>WORLD DOMINION 1.0.0</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.9.2 · World in 1500
+  Prototype 1.0.0 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -283,6 +283,11 @@ footer{
    出典：<a href="https://github.com/ucmerced-giscenter/cliopatria" target="_blank" rel="noopener">Cliopatria v1.2 / CC BY 4.0</a><br>
    気候：<a href="https://www.chelsa-climate.org/datasets/chelsa_climatologies" target="_blank" rel="noopener">CHELSA v2.1 / CC0 1.0</a>
  </div>
+</div>
+ <div class="section">AI NATIONS</div>
+ <button class="nav active" id="aiToggle">Ⅱ AI国家の自律行動：ON</button>
+ <div id="aiStatus" style="font-size:11px;color:var(--muted);line-height:1.7;margin:5px 0">AI初期化待ち</div>
+ <div id="aiLog" style="font-size:11px;line-height:1.65;max-height:190px;overflow:auto;background:#10212b;border:1px solid var(--line);border-radius:6px;padding:7px;white-space:pre-line">AIの行動ログはここに表示されます。</div>
 </aside>
 
 <section id="mapbox">
@@ -1489,7 +1494,8 @@ async function loadWorldPolities1500(){
   };
  });
  if(!worldPolities1500.length)throw new Error("1502年の政治組織が見つかりませんでした");
- polityDataStatus="Cliopatria 1502年データ";
+ initializeAIStates();
+  polityDataStatus="Cliopatria 1502年データ";
 }
 
 // ==========================================
@@ -1509,6 +1515,66 @@ try{
 }catch(error){
  console.warn("Saved player nations could not be loaded:",error);
 }
+
+// ==========================================
+// AI NATIONS: AUTONOMOUS DECISION SYSTEM
+// ==========================================
+let aiEnabled=true,aiInitialized=false,aiStates={},aiEventLog=[],lastAISimulatedYear=1500;
+function aiHash(text){let h=2166136261;for(let i=0;i<text.length;i++){h^=text.charCodeAt(i);h=Math.imul(h,16777619);}return h>>>0;}
+function aiRand(seed,n){let x=(seed+n*0x9e3779b9)>>>0;x^=x>>>16;x=Math.imul(x,0x7feb352d);x^=x>>>15;x=Math.imul(x,0x846ca68b);x^=x>>>16;return (x>>>0)/4294967295;}
+function aiClamp(v){return Math.max(0,Math.min(100,Math.round(v)));}
+const aiActions=[
+ {id:"economy",label:"経済投資",stat:"economy",reason:"生産・交易基盤を強化"},
+ {id:"military",label:"軍備増強",stat:"military",reason:"軍事力と防衛体制を強化"},
+ {id:"stability",label:"国内改革",stat:"stability",reason:"統治と国内安定を優先"},
+ {id:"diplomacy",label:"外交交渉",stat:"diplomacy",reason:"周辺国との関係構築を重視"},
+ {id:"technology",label:"技術振興",stat:"technology",reason:"技術・行政能力の向上を目指す"},
+ {id:"expansion",label:"勢力拡大の準備",stat:"ambition",reason:"影響圏の拡大機会を探る"}
+];
+function initializeAIStates(){
+ aiStates={};
+ worldPolities1500.forEach(p=>{
+  const seed=aiHash(p.originalName||p.id),area=Math.max(1,Number(p.sourceAreaSqKM)||1),scale=Math.min(35,Math.log10(area)*4.2);
+  aiStates[p.id]={id:p.id,name:p.name,seed,
+   traits:{economic:20+aiRand(seed,1)*65,military:20+aiRand(seed,2)*65,stability:20+aiRand(seed,3)*65,diplomacy:20+aiRand(seed,4)*65,technology:15+aiRand(seed,5)*70,ambition:15+aiRand(seed,6)*80},
+   stats:{economy:aiClamp(25+scale+aiRand(seed,7)*25),military:aiClamp(20+scale*.7+aiRand(seed,8)*25),stability:aiClamp(35+aiRand(seed,9)*35),diplomacy:aiClamp(25+aiRand(seed,10)*30),technology:aiClamp(15+aiRand(seed,11)*35),ambition:aiClamp(25+aiRand(seed,12)*30)}};
+ });
+ aiInitialized=true;lastAISimulatedYear=year;
+ document.getElementById("aiStatus").textContent="稼働準備完了："+Object.keys(aiStates).length+"か国";
+ renderAILog();
+}
+function chooseAIAction(s){
+ const v=s.stats,t=s.traits;
+ const need={economy:Math.max(0,65-v.economy)*.55,military:Math.max(0,58-v.military)*.42,stability:Math.max(0,72-v.stability)*.65,diplomacy:Math.max(0,62-v.diplomacy)*.38,technology:Math.max(0,70-v.technology)*.4,expansion:Math.max(0,v.economy-35)*.12+Math.max(0,v.military-35)*.1};
+ const trait={economy:"economic",military:"military",stability:"stability",diplomacy:"diplomacy",technology:"technology",expansion:"ambition"};
+ return aiActions.map((a,i)=>({a,score:need[a.id]+t[trait[a.id]]*.34+(aiRand(s.seed+year,i+1)-.5)*13})).sort((a,b)=>b.score-a.score)[0].a;
+}
+function renderAILog(){const box=document.getElementById("aiLog");if(box)box.textContent=aiEventLog.length?aiEventLog.slice(0,12).join("\n"):"AIの行動ログはここに表示されます。";}
+function runAIDecade(y){
+ if(!aiEnabled||!aiInitialized)return;
+ const decisions=[];
+ worldPolities1500.filter(p=>isActive(p)).forEach(p=>{
+  if(playerNations.some(n=>n.name===p.name||n.id===p.id))return;
+  const s=aiStates[p.id];if(!s)return;
+  const a=chooseAIAction(s),before=s.stats[a.stat],gain=a.id==="stability"&&before<35?7:4;
+  s.stats[a.stat]=aiClamp(before+gain);
+  const driftKeys=["economy","military","stability","diplomacy","technology"],drift=driftKeys[aiHash(p.id+y)%5];
+  if(drift!==a.stat&&aiRand(s.seed,y%97+2)>.58)s.stats[drift]=aiClamp(s.stats[drift]-1);
+  decisions.push({name:p.name,action:a.label,reason:a.reason,stat:a.stat,before,after:s.stats[a.stat]});
+ });
+ decisions.sort((a,b)=>aiHash(a.name+y)-aiHash(b.name));
+ decisions.slice(0,5).forEach(d=>aiEventLog.unshift(y+"年："+d.name+"が"+d.action+"。"+d.reason+"（"+d.stat+" "+d.before+"→"+d.after+"）"));
+ aiEventLog=aiEventLog.slice(0,30);
+ document.getElementById("aiStatus").textContent=y+"年の意思決定完了："+decisions.length+"か国が行動";
+ renderAILog();
+}
+function renderAILog(){const box=document.getElementById("aiLog");if(box)box.textContent=aiEventLog.length?aiEventLog.slice(0,12).join("\n"):"AIの行動ログはここに表示されます。";}
+document.getElementById("aiToggle").onclick=()=>{
+ aiEnabled=!aiEnabled;const b=document.getElementById("aiToggle");
+ b.textContent=aiEnabled?"Ⅱ AI国家の自律行動：ON":"▶ AI国家の自律行動：OFF";
+ b.classList.toggle("active",aiEnabled);
+ document.getElementById("aiStatus").textContent=aiEnabled?"次の年代進行からAIが再開します。":"AIの意思決定を停止しました。";
+};
 
 // ==========================================
 // 8. TRADE NETWORKS
@@ -2256,8 +2322,8 @@ function advanceYear(){
  if(year>=2026)return;
  const speed=Number(document.getElementById("speed").value);
  year=Math.min(year+10*speed,2026);
- updateYear();
- renderHistory();
+ if(aiInitialized){if(aiEnabled){for(let y=lastAISimulatedYear+10;y<=year;y+=10)runAIDecade(y);}lastAISimulatedYear=year;}
+ updateYear();renderHistory();
 }
 
 document.getElementById("next").onclick=advanceYear;
