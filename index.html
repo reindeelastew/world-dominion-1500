@@ -546,6 +546,14 @@ async function loadTerrain(){
     const fx=(lon+180)/360*srcW-.5;
     const fy=(85-lat)/170*srcH-.5;
     const x0=Math.floor(fx),y0=Math.floor(fy);
+
+    // 中心セルがNoData（海域）の場合は必ず透明にする。
+    // 周囲の陸地セルだけで補間して海峡・海岸を埋めてしまうのを防ぐ。
+    const centerX=Math.max(0,Math.min(srcW-1,Math.round(fx)));
+    const centerY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
+    const centerIndex=src[(centerY*srcW+centerX)*4];
+    if(!terrainPaletteRgb[centerIndex])continue;
+
     const sigma=.85,invTwoSigma2=1/(2*sigma*sigma);
     let red=0,green=0,blue=0,total=0;
     for(let oy=-1;oy<=1;oy++){
