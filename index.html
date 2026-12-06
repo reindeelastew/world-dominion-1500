@@ -264,6 +264,7 @@ footer{
  <div class="section">DATABASE</div>
  <div style="font-size:11px;color:var(--muted);line-height:1.8">
   地理：Natural Earth<br>
+  地形：GBLU v1.1・0.1°集約<br>
   歴史：地域別データベース<br>
   初期年代：西暦1500年<br>
   政治境界：世界規模データ<br>参照スナップショット：1502年<br>
@@ -274,8 +275,9 @@ footer{
 <section id="mapbox">
  <div class="maplabel" id="maplabel">世界地図 · 1500年政治地図</div>
  <svg id="world"></svg>
- <button id="terrainToggle" class="terrain-toggle" type="button">⛰ 地形表示：OFF</button>
- <div class="terrain-note">地形表現 · Esri World Terrain Base</div>
+ <button id="terrainToggle" class="terrain-toggle" type="button">⛰ GBLU地形を読み込む</button>
+ <input id="terrainFile" type="file" accept=".zip,application/zip" hidden>
+ <div class="terrain-note">GBLU v1.1 · 平原／丘陵／山地（起伏・標高区分）</div>
  <div class="legend">
   <span style="color:#f2dfaa">●</span> 都市・集落<br>
   <span style="color:#e5c47d">●</span> 文化圏<br>
@@ -338,6 +340,7 @@ footer{
 
 <script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
 <script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<script src="https://cdn.jsdelivr.net/npm/jszip@3.10.1/dist/jszip.min.js"></script>
 <script>
 // ==========================================
 // 1. SIDEBAR
@@ -393,64 +396,121 @@ let terrainFeatureGroup=null;
 let terrainReady=false;
 let terrainEnabled=false;
 
-// Natural Earth投影に合わせて全球の地形・海底地形画像を一度だけ再投影する。
-// 元画像は緯度経度座標、表示画像は現在のSVG投影座標。
+// GBLU v1.1：0.1度に集約した全球地形分類ラスタを読み込み、Natural Earth投影へ再投影する。
+const GBLU_DB_NAME="world-dominion-gblu";
+const GBLU_STORE_NAME="assets";
+const GBLU_KEY="gblu-png";
+let terrainBlobAvailable=false;
+
+const terrainPalette=[
+ null,
+ "#70a800","#d1eb98","#edf2b3","#d5d9a4",
+ "#e6d86a","#dcbf4b","#d99b6e","#aa8d75",
+ "#d1911c","#c66a14","#ed7a18","#f46412",
+ "#fd7819","#ff4c00","#c91e09","#dc0000",
+ "#6e3214","#720409","#730000",
+ "#e1e1e1","#ffffff"
+];
+
+function openGbluDB(){
+ return new Promise((resolve,reject)=>{
+  const request=indexedDB.open(GBLU_DB_NAME,1);
+  request.onupgradeneeded=()=>{
+   const db=request.result;
+   if(!db.objectStoreNames.contains(GBLU_STORE_NAME)){
+    db.createObjectStore(GBLU_STORE_NAME);
+   }
+  };
+  request.onsuccess=()=>resolve(request.result);
+  request.onerror=()=>reject(request.error||new Error("地形データ保存領域を開けません"));
+ });
+}
+
+async function getStoredGbluBlob(){
+ const db=await openGbluDB();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(GBLU_STORE_NAME,"readonly");
+  const request=tx.objectStore(GBLU_STORE_NAME).get(GBLU_KEY);
+  request.onsuccess=()=>{const value=request.result||null;db.close();resolve(value);};
+  request.onerror=()=>{db.close();reject(request.error);};
+ });
+}
+
+async function saveGbluBlob(blob){
+ const db=await openGbluDB();
+ return new Promise((resolve,reject)=>{
+  const tx=db.transaction(GBLU_STORE_NAME,"readwrite");
+  tx.objectStore(GBLU_STORE_NAME).put(blob,GBLU_KEY);
+  tx.oncomplete=()=>{db.close();resolve(true);};
+  tx.onerror=()=>{db.close();reject(tx.error||new Error("地形データを保存できません"));};
+ });
+}
+
+async function checkStoredGblu(){
+ try{
+  terrainBlobAvailable=!!(await getStoredGbluBlob());
+  document.getElementById("terrainToggle").textContent=
+   terrainBlobAvailable?"⛰ GBLU地形：OFF":"⛰ GBLU地形を読み込む";
+ }catch(error){
+  console.warn("GBLU storage check:",error);
+ }
+}
+
 async function loadTerrain(){
  if(terrainReady)return true;
+ const blob=await getStoredGbluBlob();
+ if(!blob)throw new Error("GBLUデータがまだ登録されていません");
  const image=new Image();
- image.crossOrigin="anonymous";
- const exportUrl=
-  "https://services.arcgisonline.com/arcgis/rest/services/Elevation/World_Hillshade/MapServer/export"+
-  "?bbox=-180,-85,180,85"+
-  "&bboxSR=4326&imageSR=4326"+
-  "&size=4096,2048&format=jpg&transparent=false&f=image";
-
+ const objectUrl=URL.createObjectURL(blob);
  try{
   await new Promise((resolve,reject)=>{
    image.onload=resolve;
-   image.onerror=()=>reject(new Error("陰影起伏画像を取得できません"));
-   image.src=exportUrl;
+   image.onerror=()=>reject(new Error("GBLU画像を読み込めません"));
+   image.src=objectUrl;
   });
+  if(image.naturalWidth!==3600||image.naturalHeight!==1700){
+   throw new Error("GBLU画像のサイズが想定と異なります（3600×1700が必要）");
+  }
 
   const sourceCanvas=document.createElement("canvas");
   sourceCanvas.width=image.naturalWidth;
   sourceCanvas.height=image.naturalHeight;
   const sourceContext=sourceCanvas.getContext("2d",{willReadFrequently:true});
   sourceContext.drawImage(image,0,0);
-  const source=sourceContext.getImageData(
-   0,0,sourceCanvas.width,sourceCanvas.height
-  );
+  const source=sourceContext.getImageData(0,0,sourceCanvas.width,sourceCanvas.height);
 
   const outputCanvas=document.createElement("canvas");
   outputCanvas.width=width*2;
   outputCanvas.height=height*2;
   const outputContext=outputCanvas.getContext("2d");
   const output=outputContext.createImageData(width*2,height*2);
-  const src=source.data;
-  const dst=output.data;
-  const srcW=sourceCanvas.width;
-  const srcH=sourceCanvas.height;
+  const src=source.data,dst=output.data;
+  const srcW=sourceCanvas.width,srcH=sourceCanvas.height;
+  const outW=width*2,outH=height*2;
 
-  for(let y=0;y<height*2;y++){
-   for(let x=0;x<width*2;x++){
+  for(let y=0;y<outH;y++){
+   for(let x=0;x<outW;x++){
     const geo=projection.invert([(x+.5)/2,(y+.5)/2]);
     if(!geo)continue;
     const lon=geo[0],lat=geo[1];
     if(lon < -180 || lon > 180 || lat < -85 || lat > 85)continue;
-    const sx=Math.min(srcW-1,Math.max(0,
-     Math.floor((lon+180)/360*srcW)));
-    const sy=Math.min(srcH-1,Math.max(0,
-     Math.floor((85-lat)/170*srcH)));
+    const sx=Math.min(srcW-1,Math.max(0,Math.floor((lon+180)/360*srcW)));
+    const sy=Math.min(srcH-1,Math.max(0,Math.floor((85-lat)/170*srcH)));
     const si=(sy*srcW+sx)*4;
-    const di=(y*width*2+x)*4;
-    dst[di]=src[si];
-    dst[di+1]=src[si+1];
-    dst[di+2]=src[si+2];
-    dst[di+3]=src[si+3];
+    const di=(y*outW+x)*4;
+    const classIndex=src[si];
+    const color=terrainPalette[classIndex];
+    if(!color)continue;
+    const hex=color.slice(1);
+    dst[di]=parseInt(hex.slice(0,2),16);
+    dst[di+1]=parseInt(hex.slice(2,4),16);
+    dst[di+2]=parseInt(hex.slice(4,6),16);
+    dst[di+3]=255;
    }
   }
   outputContext.putImageData(output,0,0);
 
+  terrainGroup.selectAll("*").remove();
   terrainGroup.append("image")
    .attr("x",0).attr("y",0)
    .attr("width",width).attr("height",height)
@@ -459,49 +519,113 @@ async function loadTerrain(){
    .attr("pointer-events","none");
 
   terrainReady=true;
+  terrainBlobAvailable=true;
   return true;
- }catch(error){
-  console.warn("Terrain layer unavailable:",error);
-  document.getElementById("terrainToggle").textContent="⛰ 地形データ取得失敗";
+ }finally{
+  URL.revokeObjectURL(objectUrl);
+ }
+}
+
+async function importGbluZip(file){
+ const button=document.getElementById("terrainToggle");
+ button.disabled=true;
+ button.textContent="⛰ GBLUデータ確認中…";
+ try{
+  if(!window.JSZip)throw new Error("ZIP展開ライブラリを読み込めません");
+  const zip=await JSZip.loadAsync(file);
+  const pngFile=zip.file("gblu_0.1deg.png");
+  const legendFile=zip.file("gblu_legend.json");
+  if(!pngFile||!legendFile)throw new Error("ZIP内にgblu_0.1deg.pngまたはgblu_legend.jsonがありません");
+  const legend=JSON.parse(await legendFile.async("text"));
+  if(legend.width!==3600||legend.height!==1700||legend.resolution_degrees!==0.1){
+   throw new Error("このGBLUデータは想定している3600×1700・0.1度版ではありません");
+  }
+  const pngBlob=await pngFile.async("blob");
+  const testUrl=URL.createObjectURL(pngBlob);
+  try{
+   const testImage=new Image();
+   await new Promise((resolve,reject)=>{
+    testImage.onload=resolve;
+    testImage.onerror=()=>reject(new Error("ZIP内の地形画像が壊れているようです"));
+    testImage.src=testUrl;
+   });
+   if(testImage.naturalWidth!==3600||testImage.naturalHeight!==1700){
+    throw new Error("地形画像のサイズが3600×1700ではありません");
+   }
+  }finally{
+   URL.revokeObjectURL(testUrl);
+  }
+  await saveGbluBlob(pngBlob);
+  terrainBlobAvailable=true;
+  terrainReady=false;
+  const ok=await loadTerrain();
+  if(!ok)throw new Error("地形レイヤーを作成できません");
+  setTerrainMode(true);
   document.getElementById("status").textContent=
-   "地形画像を取得できません。通常地図は利用できます。";
-  return false;
+   "GBLU v1.1の地形データを登録しました（3600×1700・0.1度）";
+ }catch(error){
+  console.error("GBLU import failed:",error);
+  button.textContent="⛰ GBLU読み込み失敗";
+  document.getElementById("status").textContent=error.message||"GBLUデータを読み込めませんでした";
+ }finally{
+  button.disabled=false;
+  document.getElementById("terrainFile").value="";
+  if(!terrainEnabled){
+   button.textContent=terrainBlobAvailable?"⛰ GBLU地形：OFF":"⛰ GBLU地形を読み込む";
+  }
  }
 }
 
 function setTerrainMode(enabled){
  terrainEnabled=enabled;
  terrainGroup.style("display",enabled?"":"none");
- if(terrainFeatureGroup)terrainFeatureGroup.style("display",enabled?"":"none");
+ if(terrainFeatureGroup)terrainFeatureGroup.style("display","none");
  mapboxElement.classList.toggle("terrain-mode",enabled);
  mapGroup.selectAll("path.country")
-  .attr("fill",enabled?"#829477":"#61757a")
-  .attr("fill-opacity",enabled?.42:1)
-  .attr("stroke",enabled?"#a6b39a":"#425960")
-  .attr("stroke-opacity",enabled?.82:1);
+  .attr("fill",enabled?"#61757a":"#61757a")
+  .attr("fill-opacity",enabled?0:1)
+  .attr("stroke",enabled?"#26343b":"#425960")
+  .attr("stroke-opacity",enabled?.78:1)
+  .attr("stroke-width",enabled?.48:.65);
  const button=document.getElementById("terrainToggle");
  button.classList.toggle("active",enabled);
- button.textContent=enabled?"⛰ 地形表示：ON":"⛰ 地形表示：OFF";
+ button.textContent=enabled?"⛰ GBLU地形：ON":"⛰ GBLU地形：OFF";
  document.getElementById("maplabel").textContent=
-  enabled?"世界地図 · 地形表示":"世界地図 · 通常表示";
+  enabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
 }
 
 document.getElementById("terrainToggle").onclick=async()=>{
- const button=document.getElementById("terrainToggle");
  if(terrainEnabled){
   setTerrainMode(false);
   return;
  }
- if(!terrainReady){
-  button.textContent="⛰ 地形データ読込中…";
-  button.disabled=true;
-  const ok=await loadTerrain();
-  button.disabled=false;
-  if(!ok)return;
+ try{
+  const stored=await getStoredGbluBlob();
+  if(!stored){
+   document.getElementById("status").textContent=
+    "GBLU_game_data.zipを選択してください。読み込み後はこのブラウザに保存されます。";
+   document.getElementById("terrainFile").click();
+   return;
+  }
+  document.getElementById("terrainToggle").disabled=true;
+  document.getElementById("terrainToggle").textContent="⛰ GBLU地形を描画中…";
+  await loadTerrain();
+  setTerrainMode(true);
+ }catch(error){
+  console.error(error);
+  document.getElementById("status").textContent=error.message||"GBLU地形を読み込めませんでした";
+  document.getElementById("terrainToggle").textContent="⛰ GBLU読み込み失敗";
+ }finally{
+  document.getElementById("terrainToggle").disabled=false;
  }
- setTerrainMode(true);
 };
 
+document.getElementById("terrainFile").addEventListener("change",event=>{
+ const file=event.target.files&&event.target.files[0];
+ if(file)importGbluZip(file);
+});
+
+checkStoredGblu();
 // ==========================================
 // 3. CULTURES
 // ==========================================
