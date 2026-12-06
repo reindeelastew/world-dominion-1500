@@ -412,6 +412,8 @@ svg.attr("viewBox",`0 0 ${width} ${height}`)
 
 const rootGroup=svg.append("g");
 const mapGroup=rootGroup.append("g").attr("class","map-layer");
+const climateBoundaryGroup=rootGroup.append("g").attr("class","climate-boundaries")
+ .style("display","none").attr("pointer-events","none");
 const historyGroup=rootGroup.append("g").attr("class","history-layer");
 const overlayGroup=svg.append("g").attr("class","screen-overlay");
 
@@ -793,12 +795,13 @@ checkStoredGblu();
  }
  function setClimateMode(enabled){
   climateEnabled=enabled;climateGroup.style("display",enabled?"":"none");
+  climateBoundaryGroup.style("display",enabled?"":"none");
   mapboxElement.classList.toggle("climate-mode",enabled);
   mapGroup.selectAll("path.country").attr("fill-opacity",(enabled||terrainEnabled)?0:1);
   historyGroup.selectAll("path.polity-core:not(.player-nation)").attr("fill-opacity",(enabled||terrainEnabled)?0:.82);
   const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
-  if(enabled){climateGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent="世界地図 · 気候レイヤー（1981–2010）";}
+  if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent="世界地図 · 気候レイヤー（1981–2010）";}
   else document.getElementById("maplabel").textContent=terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importClimateZip(file){
@@ -1825,9 +1828,9 @@ function renderPolities(){
    :path(polityPolygon(d)))
   .attr("fill",d=>d.color)
   .attr("fill-opacity",(terrainEnabled||climateEnabled)?0:.82)
-  .attr("stroke","#172832")
-  .attr("stroke-opacity",.72)
-  .attr("stroke-width",.65)
+  .attr("stroke",climateEnabled?"#f1eee3":"#172832")
+  .attr("stroke-opacity",climateEnabled?.82:.72)
+  .attr("stroke-width",climateEnabled?.85:.65)
   .attr("stroke-dasharray","none")
   .attr("vector-effect","non-scaling-stroke")
   .on("click",(event,d)=>{
@@ -1999,6 +2002,21 @@ async function loadMap(){
    .attr("stroke","none")
    .attr("stroke-opacity",0)
    .attr("stroke-width",0);
+
+  // 気候レイヤー専用：現代の国境ではなく、陸地の外周（海岸線）のみを描く。
+  const coastlines=topojson.mesh(
+   topology,topology.objects.countries,(a,b)=>!b
+  );
+  climateBoundaryGroup.selectAll("path.coastline")
+   .data([coastlines])
+   .join("path")
+   .attr("class","coastline")
+   .attr("d",path)
+   .attr("fill","none")
+   .attr("stroke","#172b35")
+   .attr("stroke-opacity",.9)
+   .attr("stroke-width",1.05)
+   .attr("vector-effect","non-scaling-stroke");
 
   stage="地形レイヤーの描画";
   renderTerrainFeatures();
