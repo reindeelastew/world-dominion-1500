@@ -705,7 +705,10 @@ function renderTerrainForCurrentView(){
 }
 
 async function loadTerrain(){
- if(terrainReady)return true;
+ if(terrainReady){
+  renderTerrainForCurrentView();
+  return true;
+ }
  const blob=await getStoredGbluBlob();
  if(!blob)throw new Error("GBLUデータがまだ登録されていません");
  const image=new Image(),objectUrl=URL.createObjectURL(blob);
