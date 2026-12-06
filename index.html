@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.13</title>
+<title>WORLD DOMINION 1.1.14</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -256,7 +256,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.13 · World in 1500
+  Prototype 1.1.14 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -795,7 +795,8 @@ async function renderTerrainForCurrentView(){
   .attr("preserveAspectRatio","none")
   .attr("href",outputCanvas.toDataURL("image/png"))
   .attr("pointer-events","none");
- terrainGroup.raise();
+ // 地形グループの順序は変更しない。初期配置で気候・標高レイヤーより下にある。
+ // ここでraise()すると、ズーム後の再描画時に環境レイヤーを覆ってしまう。
  if(riversEnabled)riverGroup.raise();
  mapGroup.selectAll("g.terrain-boundaries").remove();
  return true;
