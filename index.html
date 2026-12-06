@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.5</title>
+<title>WORLD DOMINION 1.1.6</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -249,7 +249,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.5 · World in 1500
+  Prototype 1.1.6 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -712,8 +712,9 @@ async function renderTerrainForCurrentView(){
  const sourceTop=Math.max(0,Math.floor(minSourceY)-3);
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
  const sourceCropHeight=sourceBottom-sourceTop+1;
- const cropWidth=Math.min(srcW,width*2);
- const cropHeight=Math.max(1,Math.min(sourceCropHeight,height*2));
+ // 元のGBLU解像度を維持する。画面サイズに合わせた縮小は行わない。
+ const cropWidth=srcW;
+ const cropHeight=sourceCropHeight;
  const cropCanvas=document.createElement("canvas");
  cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
  const cropContext=cropCanvas.getContext("2d",{willReadFrequently:true});
