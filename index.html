@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.6</title>
+<title>WORLD DOMINION 1.0.7</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.6 · World in 1500
+  Prototype 1.0.7 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -302,6 +302,7 @@ footer{
    <option value="temperature">年平均気温</option>
    <option value="precipitation">年間降水量</option>
    <option value="zones">簡易気候帯</option>
+   <option value="vegetation">推定自然植生</option>
   </select>
  </div>
  <input id="climateFile" type="file" accept=".zip,application/zip" hidden>
@@ -900,11 +901,44 @@ checkStoredGblu();
   const index=Math.min(stops.length-2,Math.floor(scaled)),local=scaled-index,a=stops[index],b=stops[index+1];
   return a.map((v,k)=>Math.round(v+(b[k]-v)*local));
  }
+ function vegetationClass(temp,precip){
+  // 年平均気温と年間降水量から推定した潜在自然植生の大区分。
+  // 月別気候・土壌・標高・人為的改変は含まないため、概略分類。
+  if(temp===null||precip===null)return null;
+  if(temp< -5)return 0;                 // 氷雪・極地荒原
+  if(temp<2)return precip<250?1:2;      // 寒冷ツンドラ／疎林
+  if(temp<7)return precip<350?3:4;     // 冷温帯草原／針葉樹林
+  if(temp<13)return precip<300?5:precip<650?6:7; // 半乾燥草原／温帯草原／森林
+  if(temp<18)return precip<250?8:precip<500?9:precip<1000?10:11;
+  if(precip<200)return 8;               // 砂漠
+  if(precip<450)return 9;               // 乾燥低木地
+  if(precip<900)return 12;              // サバナ・疎林
+  if(precip<1800)return 13;             // 熱帯季節林
+  return 14;                            // 熱帯多雨林
+ }
+ const vegetationPalette=[
+  [226,235,239], // 氷雪・極地荒原
+  [185,201,190], // 寒冷ツンドラ
+  [116,151,126], // 疎林ツンドラ
+  [190,174,125], // 冷温帯草原
+  [48,105,91],   // 亜寒帯針葉樹林
+  [199,177,111], // 半乾燥草原
+  [173,190,116], // 温帯草原
+  [55,126,91],   // 温帯混交林
+  [213,185,126], // 砂漠
+  [190,151,91],  // 乾燥低木地
+  [139,171,104], // 温帯疎林
+  [48,132,83],   // 温帯広葉樹林
+  [185,170,91],  // サバナ・疎林
+  [67,145,82],   // 熱帯季節林
+  [24,105,63]    // 熱帯多雨林
+ ];
  function climateColor(temp,precip){
   if(temp===null||precip===null)return null;
   if(climateMode==="temperature")return interpolateClimateColor([[35,67,139],[61,139,190],[180,205,170],[239,199,104],[211,102,54],[139,35,38]],temp,-20,35);
   if(climateMode==="precipitation")return interpolateClimateColor([[224,205,151],[198,176,116],[137,174,139],[75,151,159],[38,103,148],[34,65,116]],Math.min(precip,4000),0,4000);
-  // 年平均気温と年降水量による簡易区分。ケッペン分類そのものではない。
+  if(climateMode==="vegetation")return vegetationPalette[vegetationClass(temp,precip)];
+  // 年平均気温と年降水量による簡易気候帯。ケッペン分類そのものではない。
   if(temp<0)return [192,211,222];
   if(precip<250)return [194,151,91];
   if(precip<500)return [218,190,119];
@@ -943,6 +977,10 @@ checkStoredGblu();
   }else if(climateMode==="precipitation"){
    title.textContent="年間降水量";gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
    labels.textContent="少雨・乾燥　　→　　多雨・湿潤";
+  }else if(climateMode==="vegetation"){
+   title.textContent="推定自然植生";
+   gradient.style.background="linear-gradient(90deg,#e2ebef,#b9c9be,#30695b,#c7b16f,#37805b,#18693f)";
+   labels.textContent="氷雪・ツンドラ　針葉樹林　草原・砂漠　温帯林　サバナ　熱帯林";
   }else{
    title.textContent="簡易気候帯（暫定）";gradient.style.background="linear-gradient(90deg,#c0d3de,#7f97b5,#5b9787,#9dae5b,#3e8b5b,#c2965b)";
    labels.textContent="寒帯・寒冷帯・温帯・熱帯・乾燥帯";
