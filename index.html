@@ -304,7 +304,7 @@ footer{
   政治境界：世界規模データ<br>参照スナップショット：1502年<br>
    出典：<a href="https://github.com/ucmerced-giscenter/cliopatria" target="_blank" rel="noopener">Cliopatria v1.2 / CC BY 4.0</a><br>
    河川：<a href="https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-rivers-lake-centerlines/" target="_blank" rel="noopener">Natural Earth Rivers</a><br>
-   気候：<a href="https://www.chelsa-climate.org/datasets/chelsa_climatologies" target="_blank" rel="noopener">CHELSA v2.1 / CC0 1.0</a><br>   標高：<a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO 2022 / CC0</a>
+   気候：<a href="https://www.chelsa-climate.org/datasets/chelsa_climatologies" target="_blank" rel="noopener">CHELSA v2.1 / CC0 1.0</a><br>   標高：<a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO 2022 / CC0</a><br>人口：<a href="https://github.com/rutgerhofste/hyde/blob/master/readme_release_HYDE3.2.1.txt" target="_blank" rel="noopener">HYDE 3.2.1 / CC BY 3.0</a>
  </div>
 </div>
  <div class="section">AI NATIONS</div>
@@ -1343,7 +1343,7 @@ async function parseHydePopulationAscii(text){
   throw new Error("HYDE人口データの座標系・解像度が想定と違います（4320×2160・5分角が必要）");
  }
  const values=new Float32Array(expectedCount);
- const numberPattern=/-?(?:\d+\.?\d*|\.\d+)/g;
+ const numberPattern=/-?(?:(?:\d+\.?\d*)|(?:\.\d+))(?:[eE][-+]?\d+)?/g;
  numberPattern.lastIndex=cursor;
  let count=0,total=0;
  while(count<expectedCount){
