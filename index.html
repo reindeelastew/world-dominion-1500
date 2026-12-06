@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.4</title>
+<title>WORLD DOMINION 1.0.5</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.4 · World in 1500
+  Prototype 1.0.5 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -441,8 +441,6 @@ let terrainFeatureGroup=null;
 let terrainReady=false;
 let terrainEnabled=false;
 let terrainSourceImage=null;
-let terrainRenderToken=0;
-let terrainRenderTimer=null;
 
 // GBLU v1.1：0.025度の全球地形分類ラスタから、表示範囲に応じた解像度でNatural Earth投影へ再描画する。
 const GBLU_DB_NAME="world-dominion-gblu";
@@ -613,9 +611,8 @@ async function checkStoredGblu(){
 }
 
 // 現在のGBLU画像はデコード済みImageとして保持し、必要な範囲だけ切り出す。
-async function renderTerrainForCurrentView(){
+function renderTerrainForCurrentView(){
  if(!terrainSourceImage)return false;
- const renderId=++terrainRenderToken;
  const transform=d3.zoomTransform(svg.node());
  const viewA=transform.invert([0,0]),viewB=transform.invert([width,height]);
  const mapMinX=Math.max(0,Math.min(viewA[0],viewB[0]));
@@ -640,15 +637,16 @@ async function renderTerrainForCurrentView(){
   minSourceX=Math.min(minSourceX,sx);maxSourceX=Math.max(maxSourceX,sx);
   minSourceY=Math.min(minSourceY,sy);maxSourceY=Math.max(maxSourceY,sy);
  }
- if(renderId!==terrainRenderToken)return false;
  if(!Number.isFinite(minSourceX)){
   terrainGroup.selectAll("image.terrain-raster").remove();return false;
  }
+ // 端のサンプリング漏れを防ぐため、元ラスタ上で数セル分の余白を加える。
  const sourceLeft=Math.max(0,Math.floor(minSourceX)-3);
  const sourceRight=Math.min(srcW-1,Math.ceil(maxSourceX)+3);
  const sourceTop=Math.max(0,Math.floor(minSourceY)-3);
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
  const sourceCropWidth=sourceRight-sourceLeft+1,sourceCropHeight=sourceBottom-sourceTop+1;
+ // 表示用解像度の最大2倍まで切り出す。全世界の巨大なRGBA配列は作らない。
  const cropWidth=Math.max(1,Math.min(sourceCropWidth,width*2));
  const cropHeight=Math.max(1,Math.min(sourceCropHeight,height*2));
  const cropCanvas=document.createElement("canvas");
@@ -659,65 +657,49 @@ async function renderTerrainForCurrentView(){
   sourceLeft,sourceTop,sourceCropWidth,sourceCropHeight,
   0,0,cropWidth,cropHeight);
  const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
+ // 画面の実ピクセル密度に合わせて1倍で描画。2倍描画の4倍の計算量を避ける。
  const outputScale=1,outW=width*outputScale,outH=height*outputScale;
  const outputCanvas=document.createElement("canvas");
  outputCanvas.width=outW;outputCanvas.height=outH;
  const outputContext=outputCanvas.getContext("2d");
  const output=outputContext.createImageData(outW,outH),dst=output.data;
  const mapSpanX=mapMaxX-mapMinX,mapSpanY=mapMaxY-mapMinY;
-
- // 1フレームに処理する行数を制限し、ドラッグやクリックを止めずに描画する。
- const rowsPerFrame=8;
- for(let firstY=0;firstY<outH;firstY+=rowsPerFrame){
-  if(renderId!==terrainRenderToken)return false;
-  const lastY=Math.min(outH,firstY+rowsPerFrame);
-  for(let y=firstY;y<lastY;y++){
-   const mapY=mapMinY+(y+.5)/outH*mapSpanY;
-   for(let x=0;x<outW;x++){
-    const mapX=mapMinX+(x+.5)/outW*mapSpanX;
-    const geo=projection.invert([mapX,mapY]);
-    if(!geo)continue;
-    const lon=geo[0],lat=geo[1];
-    if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
-    const isZealandLand=isInsideZealand(lon,lat);
-    if(!isZealandLand&&lon>=9&&lon<=30&&lat>=54&&lat<=66&&isInsideBalticSea(lon,lat))continue;
-    const sourceX=(lon+180)/360*srcW-.5,sourceY=(85-lat)/170*srcH-.5;
-    if(sourceX<sourceLeft-.5||sourceX>sourceRight+.5||
-       sourceY<sourceTop-.5||sourceY>sourceBottom+.5)continue;
-    const cropX=Math.max(0,Math.min(cropWidth-1,
-     Math.floor((sourceX+.5-sourceLeft)/sourceCropWidth*cropWidth)));
-    const cropY=Math.max(0,Math.min(cropHeight-1,
-     Math.floor((sourceY+.5-sourceTop)/sourceCropHeight*cropHeight)));
-    const rawSampleIndex=cropPixels[(cropY*cropWidth+cropX)*4];
-    if(rawSampleIndex===0&&!isZealandLand)continue;
-    const sampleIndex=isZealandLand&&rawSampleIndex===0?1:rawSampleIndex;
-    const color=terrainPaletteRgb[sampleIndex];
-    if(!color)continue;
-    const di=(y*outW+x)*4;
-    dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;
-   }
+ for(let y=0;y<outH;y++){
+  const mapY=mapMinY+(y+.5)/outH*mapSpanY;
+  for(let x=0;x<outW;x++){
+   const mapX=mapMinX+(x+.5)/outW*mapSpanX;
+   const geo=projection.invert([mapX,mapY]);
+   if(!geo)continue;
+   const lon=geo[0],lat=geo[1];
+   if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
+   // シェラン島は海域補正より優先し、島の陸地を保護する。
+   const isZealandLand=isInsideZealand(lon,lat);
+   // バルト海の補正範囲内は、ラスタの誤った陸地分類を採用せず水域として残す。
+   if(!isZealandLand&&lon>=9&&lon<=30&&lat>=54&&lat<=66&&isInsideBalticSea(lon,lat))continue;
+   const sourceX=(lon+180)/360*srcW-.5,sourceY=(85-lat)/170*srcH-.5;
+   if(sourceX<sourceLeft-.5||sourceX>sourceRight+.5||
+      sourceY<sourceTop-.5||sourceY>sourceBottom+.5)continue;
+   const cropX=Math.max(0,Math.min(cropWidth-1,
+    Math.floor((sourceX+.5-sourceLeft)/sourceCropWidth*cropWidth)));
+   const cropY=Math.max(0,Math.min(cropHeight-1,
+    Math.floor((sourceY+.5-sourceTop)/sourceCropHeight*cropHeight)));
+   const rawSampleIndex=cropPixels[(cropY*cropWidth+cropX)*4];
+   if(rawSampleIndex===0&&!isZealandLand)continue;
+   const sampleIndex=isZealandLand&&rawSampleIndex===0?1:rawSampleIndex;
+   const color=terrainPaletteRgb[sampleIndex];
+   if(!color)continue;
+   const di=(y*outW+x)*4;
+   dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;
   }
-  if(lastY<outH)await new Promise(resolve=>requestAnimationFrame(resolve));
  }
- if(renderId!==terrainRenderToken)return false;
-
- // PNG化も非同期に行い、操作中のメインスレッド停止を避ける。
- const pngBlob=await new Promise(resolve=>outputCanvas.toBlob(resolve,"image/png"));
- if(!pngBlob||renderId!==terrainRenderToken)return false;
- const imageUrl=URL.createObjectURL(pngBlob);
- const oldImages=terrainGroup.selectAll("image.terrain-raster");
- oldImages.interrupt();
- const nextImage=terrainGroup.append("image")
+ outputContext.putImageData(output,0,0);
+ terrainGroup.selectAll("image.terrain-raster").data([null]).join("image")
   .attr("class","terrain-raster")
   .attr("x",mapMinX).attr("y",mapMinY)
   .attr("width",mapSpanX).attr("height",mapSpanY)
   .attr("preserveAspectRatio","none")
-  .attr("href",imageUrl)
-  .attr("pointer-events","none")
-  .style("opacity",0)
-  .on("load",()=>URL.revokeObjectURL(imageUrl));
- oldImages.transition().duration(180).style("opacity",0).remove();
- nextImage.transition().duration(180).style("opacity",1);
+  .attr("href",outputCanvas.toDataURL("image/png"))
+  .attr("pointer-events","none");
  terrainGroup.raise();
  mapGroup.selectAll("g.terrain-boundaries").remove();
  return true;
@@ -740,7 +722,7 @@ async function loadTerrain(){
   if(image.naturalWidth!==14400||image.naturalHeight!==6800)
    throw new Error("GBLU画像のサイズが想定と異なります（14400×6800が必要）");
   terrainSourceImage=image;
-  if(!await renderTerrainForCurrentView())
+  if(!renderTerrainForCurrentView())
    throw new Error("現在の表示範囲に地形データを描画できません");
   terrainReady=true;terrainBlobAvailable=true;
   return true;
@@ -1880,23 +1862,11 @@ const zoom=d3.zoom()
  .on("zoom",event=>{
   rootGroup.attr("transform",event.transform);
   updateScreenMarkers(event.transform);
-  // 操作中は古いラスタを地図と一緒に変形してプレビューとして使う。
-  // 実行中の再描画があれば無効化し、ドラッグ中のCPU占有を避ける。
-  terrainRenderToken++;
-  if(terrainRenderTimer!==null){
-   clearTimeout(terrainRenderTimer);
-   terrainRenderTimer=null;
-  }
  })
  .on("end",()=>{
   if(terrainReady&&terrainEnabled){
-   // 操作終了直後ではなく、短い静止時間のあとに描画を始める。
-   terrainRenderTimer=setTimeout(()=>{
-    terrainRenderTimer=null;
-    renderTerrainForCurrentView().catch(error=>
-     console.error("GBLU zoom render failed:",error)
-    );
-   },120);
+   try{renderTerrainForCurrentView();}
+   catch(error){console.error("GBLU zoom render failed:",error);}
   }
  });
 
