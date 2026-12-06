@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.8.6</title>
+<title>WORLD DOMINION 0.8.7</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.6 · World in 1500
+  Prototype 0.8.7 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -444,14 +444,16 @@ const CLIMATE_TEMP_KEY="climate-temp-png";
 const CLIMATE_PRECIP_KEY="climate-precip-png";
 let terrainBlobAvailable=false;
 
+// GBLU v1.1 のコード順（1–24）。index 21 / code 251 は
+// 元分類表に定義がないため、最高起伏山地のグレー系で表示する。
 const terrainPalette=[
  null,
  "#70a800","#d1eb98","#edf2b3","#d5d9a4",
  "#e6d86a","#dcbf4b","#d99b6e","#aa8d75",
  "#d1911c","#c66a14","#ed7a18","#f46412",
  "#fd7819","#ff4c00","#c91e09","#dc0000",
- "#6e3214","#720409","#730000",
- "#e1e1e1","#ffffff"
+ "#c17778","#6e3214","#720409","#730000",
+ "#9c9c9c","#9c9c9c","#e1e1e1","#ffffff"
 ];
 const terrainPaletteRgb=terrainPalette.map(color=>color?[
  parseInt(color.slice(1,3),16),
@@ -602,7 +604,7 @@ async function importGbluZip(file){
   const zip=await JSZip.loadAsync(file);
   const pngFile=zip.file("gblu_0.025deg.png");
   const legendFile=zip.file("gblu_legend.json");
-  if(!pngFile||!legendFile)throw new Error("ZIP内にgblu_0.1deg.pngまたはgblu_legend.jsonがありません");
+  if(!pngFile||!legendFile)throw new Error("ZIP内にgblu_0.025deg.pngまたはgblu_legend.jsonがありません");
   const legend=JSON.parse(await legendFile.async("text"));
   if(legend.width!==14400||legend.height!==6800||legend.resolution_degrees!==0.025){
    throw new Error("このGBLUデータは想定している14400×6800・0.025度版ではありません");
