@@ -798,7 +798,11 @@ checkStoredGblu();
   climateBoundaryGroup.style("display",enabled?"":"none");
   mapboxElement.classList.toggle("climate-mode",enabled);
   mapGroup.selectAll("path.country").attr("fill-opacity",(enabled||terrainEnabled)?0:1);
-  historyGroup.selectAll("path.polity-core:not(.player-nation)").attr("fill-opacity",(enabled||terrainEnabled)?0:.82);
+  historyGroup.selectAll("path.polity-core:not(.player-nation)")
+   .attr("fill-opacity",(enabled||terrainEnabled)?0:.82)
+   .attr("stroke",enabled?"#f1eee3":"#172832")
+   .attr("stroke-opacity",enabled?.82:.72)
+   .attr("stroke-width",enabled?.85:.65);
   const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
   if(enabled){climateGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent="世界地図 · 気候レイヤー（1981–2010）";}
