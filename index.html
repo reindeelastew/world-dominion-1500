@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.0</title>
+<title>WORLD DOMINION 1.0.1</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.0 · World in 1500
+  Prototype 1.0.1 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1543,20 +1543,20 @@ function initializeAIStates(){
  document.getElementById("aiStatus").textContent="稼働準備完了："+Object.keys(aiStates).length+"か国";
  renderAILog();
 }
-function chooseAIAction(s){
+function chooseAIAction(s,simulationYear){
  const v=s.stats,t=s.traits;
  const need={economy:Math.max(0,65-v.economy)*.55,military:Math.max(0,58-v.military)*.42,stability:Math.max(0,72-v.stability)*.65,diplomacy:Math.max(0,62-v.diplomacy)*.38,technology:Math.max(0,70-v.technology)*.4,expansion:Math.max(0,v.economy-35)*.12+Math.max(0,v.military-35)*.1};
  const trait={economy:"economic",military:"military",stability:"stability",diplomacy:"diplomacy",technology:"technology",expansion:"ambition"};
- return aiActions.map((a,i)=>({a,score:need[a.id]+t[trait[a.id]]*.34+(aiRand(s.seed+year,i+1)-.5)*13})).sort((a,b)=>b.score-a.score)[0].a;
+ return aiActions.map((a,i)=>({a,score:need[a.id]+t[trait[a.id]]*.34+(aiRand(s.seed+simulationYear,i+1)-.5)*13})).sort((a,b)=>b.score-a.score)[0].a;
 }
 function renderAILog(){const box=document.getElementById("aiLog");if(box)box.textContent=aiEventLog.length?aiEventLog.slice(0,12).join("\n"):"AIの行動ログはここに表示されます。";}
 function runAIDecade(y){
  if(!aiEnabled||!aiInitialized)return;
  const decisions=[];
- worldPolities1500.filter(p=>isActive(p)).forEach(p=>{
+ worldPolities1500.forEach(p=>{
   if(playerNations.some(n=>n.name===p.name||n.id===p.id))return;
   const s=aiStates[p.id];if(!s)return;
-  const a=chooseAIAction(s),before=s.stats[a.stat],gain=a.id==="stability"&&before<35?7:4;
+  const a=chooseAIAction(s,y),before=s.stats[a.stat],gain=a.id==="stability"&&before<35?7:4;
   s.stats[a.stat]=aiClamp(before+gain);
   const driftKeys=["economy","military","stability","diplomacy","technology"],drift=driftKeys[aiHash(p.id+y)%5];
   if(drift!==a.stat&&aiRand(s.seed,y%97+2)>.58)s.stats[drift]=aiClamp(s.stats[drift]-1);
