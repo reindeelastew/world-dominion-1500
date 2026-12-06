@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.3</title>
+<title>WORLD DOMINION 1.1.4</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -249,7 +249,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.3 · World in 1500
+  Prototype 1.1.4 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -426,8 +426,10 @@ document.getElementById("toggleRight").onclick=()=>{
 const svg=d3.select("#world");
 const width=1200,height=650;
 
-const projection=d3.geoNaturalEarth1()
- .scale(190).translate([width/2,height/2]);
+// メルカトル図法：経度方向の周期が一定になり、東西ループとラスターデータを整合させやすい。
+const projection=d3.geoMercator()
+ .scale(190).translate([width/2,height/2])
+ .clipExtent([[0,0],[width,height]]);
 const path=d3.geoPath(projection);
 
 svg.attr("viewBox",`0 0 ${width} ${height}`)
@@ -682,49 +684,44 @@ async function renderTerrainForCurrentView(){
  if(!terrainSourceImage)return false;
  const transform=d3.zoomTransform(svg.node());
  const viewA=transform.invert([0,0]),viewB=transform.invert([width,height]);
- const mapMinX=Math.max(0,Math.min(viewA[0],viewB[0]));
- const mapMaxX=Math.min(width,Math.max(viewA[0],viewB[0]));
+ // 東西は無制限、南北だけ地図領域に制限する。
+ const mapMinX=Math.min(viewA[0],viewB[0]);
+ const mapMaxX=Math.max(viewA[0],viewB[0]);
  const mapMinY=Math.max(0,Math.min(viewA[1],viewB[1]));
  const mapMaxY=Math.min(height,Math.max(viewA[1],viewB[1]));
  if(mapMaxX<=mapMinX||mapMaxY<=mapMinY){
   terrainGroup.selectAll("image.terrain-raster").remove();return false;
  }
  const srcW=terrainSourceImage.naturalWidth,srcH=terrainSourceImage.naturalHeight;
- let minSourceX=Infinity,maxSourceX=-Infinity,minSourceY=Infinity,maxSourceY=-Infinity;
- // 投影の曲線を考慮し、表示範囲を格子状に走査して必要な地理範囲を求める。
- for(let gy=0;gy<=32;gy++)for(let gx=0;gx<=32;gx++){
+ let minSourceY=Infinity,maxSourceY=-Infinity;
+ // 表示範囲の緯度だけを求める。経度は周期的なので全幅を使う。
+ for(let gy=0;gy<=32;gy++)for(let gx=0;gx<=8;gx++){
   const geo=projection.invert([
-   mapMinX+(mapMaxX-mapMinX)*gx/32,
+   mapMinX+(mapMaxX-mapMinX)*gx/8,
    mapMinY+(mapMaxY-mapMinY)*gy/32
   ]);
-  if(!geo||!Number.isFinite(geo[0])||!Number.isFinite(geo[1]))continue;
-  const lon=geo[0],lat=geo[1];
-  if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
-  const sx=(lon+180)/360*srcW-.5,sy=(85-lat)/170*srcH-.5;
-  minSourceX=Math.min(minSourceX,sx);maxSourceX=Math.max(maxSourceX,sx);
+  if(!geo||!Number.isFinite(geo[1]))continue;
+  const lat=geo[1];
+  if(lat < -85||lat > 85)continue;
+  const sy=(85-lat)/170*srcH-.5;
   minSourceY=Math.min(minSourceY,sy);maxSourceY=Math.max(maxSourceY,sy);
  }
- if(!Number.isFinite(minSourceX)){
+ if(!Number.isFinite(minSourceY)){
   terrainGroup.selectAll("image.terrain-raster").remove();return false;
  }
- // 端のサンプリング漏れを防ぐため、元ラスタ上で数セル分の余白を加える。
- const sourceLeft=Math.max(0,Math.floor(minSourceX)-3);
- const sourceRight=Math.min(srcW-1,Math.ceil(maxSourceX)+3);
  const sourceTop=Math.max(0,Math.floor(minSourceY)-3);
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
- const sourceCropWidth=sourceRight-sourceLeft+1,sourceCropHeight=sourceBottom-sourceTop+1;
- // 表示用解像度の最大2倍まで切り出す。全世界の巨大なRGBA配列は作らない。
- const cropWidth=Math.max(1,Math.min(sourceCropWidth,width*2));
+ const sourceCropHeight=sourceBottom-sourceTop+1;
+ const cropWidth=Math.min(srcW,width*2);
  const cropHeight=Math.max(1,Math.min(sourceCropHeight,height*2));
  const cropCanvas=document.createElement("canvas");
  cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
  const cropContext=cropCanvas.getContext("2d",{willReadFrequently:true});
  cropContext.imageSmoothingEnabled=false;
  cropContext.drawImage(terrainSourceImage,
-  sourceLeft,sourceTop,sourceCropWidth,sourceCropHeight,
+  0,sourceTop,srcW,sourceCropHeight,
   0,0,cropWidth,cropHeight);
  const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
- // 画面の実ピクセル密度に合わせて1倍で描画。2倍描画の4倍の計算量を避ける。
  const outputScale=1,outW=width*outputScale,outH=height*outputScale;
  const outputCanvas=document.createElement("canvas");
  outputCanvas.width=outW;outputCanvas.height=outH;
@@ -741,17 +738,14 @@ async function renderTerrainForCurrentView(){
    const mapX=mapMinX+(x+.5)/outW*mapSpanX;
    const geo=projection.invert([mapX,mapY]);
    if(!geo)continue;
-   const lon=geo[0],lat=geo[1];
-   if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
-   // シェラン島は海域補正より優先し、島の陸地を保護する。
+   const lon=((geo[0]+180)%360+360)%360-180,lat=geo[1];
+   if(lat < -85||lat > 85)continue;
    const isZealandLand=isInsideZealand(lon,lat);
-   // バルト海の補正範囲内は、ラスタの誤った陸地分類を採用せず水域として残す。
    if(!isZealandLand&&lon>=9&&lon<=30&&lat>=54&&lat<=66&&isInsideBalticSea(lon,lat))continue;
-   const sourceX=(lon+180)/360*srcW-.5,sourceY=(85-lat)/170*srcH-.5;
-   if(sourceX<sourceLeft-.5||sourceX>sourceRight+.5||
-      sourceY<sourceTop-.5||sourceY>sourceBottom+.5)continue;
-   const cropX=Math.max(0,Math.min(cropWidth-1,
-    Math.floor((sourceX+.5-sourceLeft)/sourceCropWidth*cropWidth)));
+   const sourceX=Math.min(srcW-1,Math.max(0,Math.floor((lon+180)/360*srcW)));
+   const sourceY=(85-lat)/170*srcH-.5;
+   if(sourceY<sourceTop-.5||sourceY>sourceBottom+.5)continue;
+   const cropX=Math.min(cropWidth-1,Math.floor(sourceX/srcW*cropWidth));
    const cropY=Math.max(0,Math.min(cropHeight-1,
     Math.floor((sourceY+.5-sourceTop)/sourceCropHeight*cropHeight)));
    const rawSampleIndex=cropPixels[(cropY*cropWidth+cropX)*4];
