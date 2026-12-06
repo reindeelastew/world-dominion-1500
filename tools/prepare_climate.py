@@ -15,7 +15,7 @@ from PIL import Image
 from rasterio.transform import from_origin
 from rasterio.warp import Resampling, reproject
 
-BASE = "https://os.zhdk.cloud.switch.ch/envicloud/chelsa/chelsa_V2/GLOBAL/climatologies/1981-2010/bio"
+BASE = "https://os.zhdk.cloud.switch.ch/chelsav2/GLOBAL/climatologies/1981-2010/bio"
 SOURCES = {
     "temperature": f"{BASE}/CHELSA_bio1_1981-2010_V.2.1.tif",
     "precipitation": f"{BASE}/CHELSA_bio12_1981-2010_V.2.1.tif",
@@ -62,11 +62,15 @@ def encode_png(values, valid, kind, path):
     # corrupt the encoded values.
     raw = np.rint(values).astype(np.int32)
     if kind == "temperature":
-        # CHELSA BIO1 is stored in 0.1 C units. Add 10000 to keep negatives positive.
-        encoded = np.clip(raw + 10000, 1, 65535).astype(np.uint16)
+        # CHELSA BIO1 raw values are 0.1 K. Convert to 0.1 C:
+        # Celsius = raw * 0.1 - 273.15, then shift by 10000.
+        deci_celsius = np.rint(values * 0.1 * 10 - 273.15 * 10).astype(np.int32)
+        encoded = np.clip(deci_celsius + 10000, 1, 65535).astype(np.uint16)
     else:
-        # CHELSA BIO12 is annual precipitation in mm/year. Add 1; zero means nodata.
-        encoded = np.clip(raw + 1, 1, 65535).astype(np.uint16)
+        # CHELSA BIO12 raw values use scale 0.1, so convert to mm/year.
+        # Add 1 because zero is reserved for nodata in the browser importer.
+        millimeters = np.rint(values * 0.1).astype(np.int32)
+        encoded = np.clip(millimeters + 1, 1, 65535).astype(np.uint16)
     encoded[~valid] = 0
     rgb = np.zeros((HEIGHT, WIDTH, 3), dtype=np.uint8)
     rgb[:, :, 0] = (encoded >> 8).astype(np.uint8)
@@ -95,7 +99,7 @@ def main():
         "precipitation_variable": "BIO12 annual precipitation, mm/year",
         "precipitation_encoding": "millimeters_plus_1",
         "resampling": "area average",
-        "note": "Modern climate baseline; not a reconstruction of climate in AD 1500. Simplified climate zones in the game are not official Koppen-Geiger classes."
+        "note": "CHELSA BIO1 raw scale=0.1, offset=-273.15; BIO12 raw scale=0.1, offset=0. Modern climate baseline, not a reconstruction of climate in AD 1500. Simplified climate zones in the game are not official Koppen-Geiger classes."
     }
     with open("climate_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, ensure_ascii=False, indent=2)
