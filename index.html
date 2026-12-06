@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.20</title>
+<title>WORLD DOMINION 1.1.21</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -263,7 +263,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.20 · World in 1500
+  Prototype 1.1.21 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1160,39 +1160,43 @@ checkStoredGblu();
    // 大河川沿いは、乾燥気候でも灌漑によって農耕が成立しうる。
    // 河川中心線から約10km以内を強く、約100km以内を弱く補正する。
    const riverAlpha=riverIrrigationPixels?riverIrrigationPixels[sy*3600+sx]:0;
-   const irrigationFactor=riverAlpha>=150?1:riverAlpha>=35?.55:0;
+   const irrigationFactor=riverAlpha>=190?1:riverAlpha>=105?.78:riverAlpha>=35?.48:0;
    const irrigatedCrop=irrigationFactor>0?agricultureSuitabilityAt(sx,sy,temp,900,lat):0;
    const effectiveCrop=Math.max(crop,irrigatedCrop*irrigationFactor);
-   return Math.max(0,Math.min(100,Math.round(effectiveCrop*.62+pasture*.23+water*.10+highland*.05)));
+   const riverBonus=riverAlpha>=190?13:riverAlpha>=105?8:riverAlpha>=35?3:0;
+   return Math.max(0,Math.min(100,Math.round(effectiveCrop*.62+pasture*.23+water*.10+highland*.05+riverBonus)));
   }
   async function prepareRiverIrrigationRaster(){
    if(riverIrrigationReady)return true;
    const data=await fetchRiverDataset("50m");
    const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
    const ctx=canvas.getContext("2d",{willReadFrequently:true});
-   const drawLines=(features,width,alpha)=>{
-    ctx.beginPath();
-    const addLine=coords=>{
-     let started=false,prevLon=null;
-     for(const point of coords){
-      const lon=Number(point[0]),lat=Number(point[1]);
-      if(!Number.isFinite(lon)||!Number.isFinite(lat)||lat< -85||lat>85){started=false;prevLon=null;continue;}
-      if(prevLon!==null&&Math.abs(lon-prevLon)>180)started=false;
-      const x=(lon+180)*10,y=(85-lat)*10;
-      if(started)ctx.lineTo(x,y);else ctx.moveTo(x,y);
-      started=true;prevLon=lon;
-     }
-    };
+   const drawLines=(features,widthForFeature,alpha)=>{
     for(const feature of features){
      const g=feature.geometry;if(!g)continue;
+     ctx.beginPath();
+     const addLine=coords=>{
+      let started=false,prevLon=null;
+      for(const point of coords){
+       const lon=Number(point[0]),lat=Number(point[1]);
+       if(!Number.isFinite(lon)||!Number.isFinite(lat)||lat< -85||lat>85){started=false;prevLon=null;continue;}
+       if(prevLon!==null&&Math.abs(lon-prevLon)>180)started=false;
+       const x=(lon+180)*10,y=(85-lat)*10;
+       if(started)ctx.lineTo(x,y);else ctx.moveTo(x,y);
+       started=true;prevLon=lon;
+      }
+     };
      if(g.type==="LineString")addLine(g.coordinates);
      else if(g.type==="MultiLineString")for(const line of g.coordinates)addLine(line);
+     ctx.strokeStyle="rgba(30,120,210,"+alpha+")";ctx.lineWidth=widthForFeature(feature);ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();
     }
-    ctx.strokeStyle="rgba(30,120,210,"+alpha+")";ctx.lineWidth=width;ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();
    };
-   // 太い線は広域の灌漑可能圏、細い線は河道近傍を表す概算バッファ。
-   drawLines(data.features||[],10,.32);
-   drawLines(data.features||[],2.2,.9);
+   // scalerankが小さい主要河川ほど広い灌漑・氾濫原影響圏を仮定する。
+   // 0〜2：大河川、3〜4：地域主要河川。0.1度格子上の概算バッファ。
+   const rankOf=feature=>Number.isFinite(Number(feature.properties?.scalerank))?Number(feature.properties.scalerank):4;
+   drawLines(data.features||[],feature=>rankOf(feature)<=2?20:12,.28);
+   drawLines(data.features||[],feature=>rankOf(feature)<=2?10:6,.55);
+   drawLines(data.features||[],feature=>rankOf(feature)<=2?3.2:2.2,.92);
    const rgba=ctx.getImageData(0,0,3600,1700).data,mask=new Uint8Array(3600*1700);
    for(let i=0,j=3;i<mask.length;i++,j+=4)mask[i]=rgba[j];
    riverIrrigationPixels=mask;riverIrrigationReady=true;return true;
