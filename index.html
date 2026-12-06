@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.26</title>
+<title>WORLD DOMINION 1.1.27</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.26 · World in 1500
+  Prototype 1.1.27 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -513,9 +513,25 @@ for(const slot of [-2,-1,0,1,2]){
 }
 syncWorldCopies();
 updateWorldCopyTransforms(d3.zoomIdentity);
+// 地図内容の更新をフレーム単位で集約する。ドラッグ中は複製地図の再生成を止め、
+// 操作終了後に最新のズーム変換を使って一度だけ同期する。
+let mapGestureActive=false,worldCopySyncPending=false,worldCopySyncFrame=0;
+function scheduleWorldCopySync(){
+ worldCopySyncPending=true;
+ if(mapGestureActive||worldCopySyncFrame)return;
+ worldCopySyncFrame=requestAnimationFrame(()=>{
+  worldCopySyncFrame=0;
+  if(mapGestureActive)return;
+  if(!worldCopySyncPending)return;
+  worldCopySyncPending=false;
+  syncWorldCopies();
+  // 非同期の地形・河川レイヤー更新後も、複製側を必ず現在位置に合わせる。
+  updateWorldCopyTransforms(d3.zoomTransform(svg.node()));
+ });
+}
 const worldCopyObserver=new MutationObserver(records=>{
  const relevant=records.some(record=>!(record.target===rootGroup.node()&&record.type==="attributes"&&record.attributeName==="transform"));
- if(relevant)syncWorldCopies();
+ if(relevant)scheduleWorldCopySync();
 });
 worldCopyObserver.observe(rootGroup.node(),{childList:true,subtree:true,attributes:true});
 
@@ -2588,6 +2604,7 @@ function updateScreenMarkers(transform){
 const zoom=d3.zoom()
  .scaleExtent([1,40])
  .on("zoom",event=>{
+  mapGestureActive=true;
   rootGroup.attr("transform",event.transform);
   updateWorldCopyTransforms(event.transform);
   // マーカー再配置はフレーム単位にまとめ、連続入力中のレイアウト負荷を抑える。
@@ -2595,7 +2612,9 @@ const zoom=d3.zoom()
  })
  .on("end",()=>{
   // 地図の平行移動量は折り返さず、複製地図の配置で東西ラップを維持する。
+  mapGestureActive=false;
   const current=d3.zoomTransform(svg.node());
+  if(worldCopySyncPending)scheduleWorldCopySync();
   if(riversEnabled){updateRiverResolution(current).catch(error=>console.error("River zoom update failed:",error));}
   if(terrainReady&&terrainEnabled){
    renderTerrainForCurrentView().catch(error=>console.error("GBLU zoom render failed:",error));
