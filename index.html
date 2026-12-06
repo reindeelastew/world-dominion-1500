@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.1</title>
+<title>WORLD DOMINION 1.0.2</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.1 · World in 1500
+  Prototype 1.0.2 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -274,7 +274,7 @@ footer{
  <div class="section">DATABASE</div>
  <div style="font-size:11px;color:var(--muted);line-height:1.8">
   地理：Natural Earth<br>
-  地形：GBLU v1.1・0.025°集約<br>
+  地形：GBLU v1.1・0.025°<br>
   気候：CHELSA v2.1・0.1°集約<br>
   気候基準：1981–2010年平均<br>
   歴史：地域別データベース<br>
@@ -440,8 +440,9 @@ let climateObjectUrls=[];
 let terrainFeatureGroup=null;
 let terrainReady=false;
 let terrainEnabled=false;
+let terrainSourceImage=null;
 
-// GBLU v1.1：0.1度に集約した全球地形分類ラスタを読み込み、Natural Earth投影へ再投影する。
+// GBLU v1.1：0.025度の全球地形分類ラスタから、表示範囲に応じた解像度でNatural Earth投影へ再描画する。
 const GBLU_DB_NAME="world-dominion-gblu";
 const GBLU_STORE_NAME="assets";
 const GBLU_KEY="gblu-png";
@@ -609,99 +610,119 @@ async function checkStoredGblu(){
  }
 }
 
+// 現在のGBLU画像はデコード済みImageとして保持し、必要な範囲だけ切り出す。
+function renderTerrainForCurrentView(){
+ if(!terrainSourceImage)return false;
+ const transform=d3.zoomTransform(svg.node());
+ const viewA=transform.invert([0,0]),viewB=transform.invert([width,height]);
+ const mapMinX=Math.max(0,Math.min(viewA[0],viewB[0]));
+ const mapMaxX=Math.min(width,Math.max(viewA[0],viewB[0]));
+ const mapMinY=Math.max(0,Math.min(viewA[1],viewB[1]));
+ const mapMaxY=Math.min(height,Math.max(viewA[1],viewB[1]));
+ if(mapMaxX<=mapMinX||mapMaxY<=mapMinY){
+  terrainGroup.selectAll("image.terrain-raster").remove();return false;
+ }
+ const srcW=terrainSourceImage.naturalWidth,srcH=terrainSourceImage.naturalHeight;
+ let minSourceX=Infinity,maxSourceX=-Infinity,minSourceY=Infinity,maxSourceY=-Infinity;
+ // 投影の曲線を考慮し、表示範囲を格子状に走査して必要な地理範囲を求める。
+ for(let gy=0;gy<=32;gy++)for(let gx=0;gx<=32;gx++){
+  const geo=projection.invert([
+   mapMinX+(mapMaxX-mapMinX)*gx/32,
+   mapMinY+(mapMaxY-mapMinY)*gy/32
+  ]);
+  if(!geo||!Number.isFinite(geo[0])||!Number.isFinite(geo[1]))continue;
+  const lon=geo[0],lat=geo[1];
+  if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
+  const sx=(lon+180)/360*srcW-.5,sy=(85-lat)/170*srcH-.5;
+  minSourceX=Math.min(minSourceX,sx);maxSourceX=Math.max(maxSourceX,sx);
+  minSourceY=Math.min(minSourceY,sy);maxSourceY=Math.max(maxSourceY,sy);
+ }
+ if(!Number.isFinite(minSourceX)){
+  terrainGroup.selectAll("image.terrain-raster").remove();return false;
+ }
+ // 端のサンプリング漏れを防ぐため、元ラスタ上で数セル分の余白を加える。
+ const sourceLeft=Math.max(0,Math.floor(minSourceX)-3);
+ const sourceRight=Math.min(srcW-1,Math.ceil(maxSourceX)+3);
+ const sourceTop=Math.max(0,Math.floor(minSourceY)-3);
+ const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
+ const sourceCropWidth=sourceRight-sourceLeft+1,sourceCropHeight=sourceBottom-sourceTop+1;
+ // 表示用解像度の最大2倍まで切り出す。全世界の巨大なRGBA配列は作らない。
+ const cropWidth=Math.max(1,Math.min(sourceCropWidth,width*4));
+ const cropHeight=Math.max(1,Math.min(sourceCropHeight,height*4));
+ const cropCanvas=document.createElement("canvas");
+ cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
+ const cropContext=cropCanvas.getContext("2d",{willReadFrequently:true});
+ cropContext.imageSmoothingEnabled=false;
+ cropContext.drawImage(terrainSourceImage,
+  sourceLeft,sourceTop,sourceCropWidth,sourceCropHeight,
+  0,0,cropWidth,cropHeight);
+ const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
+ const outputScale=2,outW=width*outputScale,outH=height*outputScale;
+ const outputCanvas=document.createElement("canvas");
+ outputCanvas.width=outW;outputCanvas.height=outH;
+ const outputContext=outputCanvas.getContext("2d");
+ const output=outputContext.createImageData(outW,outH),dst=output.data;
+ const mapSpanX=mapMaxX-mapMinX,mapSpanY=mapMaxY-mapMinY;
+ for(let y=0;y<outH;y++){
+  const mapY=mapMinY+(y+.5)/outH*mapSpanY;
+  for(let x=0;x<outW;x++){
+   const mapX=mapMinX+(x+.5)/outW*mapSpanX;
+   const geo=projection.invert([mapX,mapY]);
+   if(!geo)continue;
+   const lon=geo[0],lat=geo[1];
+   if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
+   // シェラン島は海域補正より優先し、島の陸地を保護する。
+   const isZealandLand=isInsideZealand(lon,lat);
+   // バルト海の補正範囲内は、ラスタの誤った陸地分類を採用せず水域として残す。
+   if(!isZealandLand&&lon>=9&&lon<=30&&lat>=54&&lat<=66&&isInsideBalticSea(lon,lat))continue;
+   const sourceX=(lon+180)/360*srcW-.5,sourceY=(85-lat)/170*srcH-.5;
+   if(sourceX<sourceLeft-.5||sourceX>sourceRight+.5||
+      sourceY<sourceTop-.5||sourceY>sourceBottom+.5)continue;
+   const cropX=Math.max(0,Math.min(cropWidth-1,
+    Math.floor((sourceX+.5-sourceLeft)/sourceCropWidth*cropWidth)));
+   const cropY=Math.max(0,Math.min(cropHeight-1,
+    Math.floor((sourceY+.5-sourceTop)/sourceCropHeight*cropHeight)));
+   const rawSampleIndex=cropPixels[(cropY*cropWidth+cropX)*4];
+   if(rawSampleIndex===0&&!isZealandLand)continue;
+   const sampleIndex=isZealandLand&&rawSampleIndex===0?1:rawSampleIndex;
+   const color=terrainPaletteRgb[sampleIndex];
+   if(!color)continue;
+   const di=(y*outW+x)*4;
+   dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;
+  }
+ }
+ outputContext.putImageData(output,0,0);
+ terrainGroup.selectAll("image.terrain-raster").data([null]).join("image")
+  .attr("class","terrain-raster")
+  .attr("x",mapMinX).attr("y",mapMinY)
+  .attr("width",mapSpanX).attr("height",mapSpanY)
+  .attr("preserveAspectRatio","none")
+  .attr("href",outputCanvas.toDataURL("image/png"))
+  .attr("pointer-events","none");
+ terrainGroup.raise();
+ mapGroup.selectAll("g.terrain-boundaries").remove();
+ return true;
+}
+
 async function loadTerrain(){
  if(terrainReady)return true;
  const blob=await getStoredGbluBlob();
  if(!blob)throw new Error("GBLUデータがまだ登録されていません");
- const image=new Image();
- const objectUrl=URL.createObjectURL(blob);
+ const image=new Image(),objectUrl=URL.createObjectURL(blob);
  try{
   await new Promise((resolve,reject)=>{
    image.onload=resolve;
    image.onerror=()=>reject(new Error("GBLU画像を読み込めません"));
    image.src=objectUrl;
   });
-  if(image.naturalWidth!==14400||image.naturalHeight!==6800){
+  if(image.naturalWidth!==14400||image.naturalHeight!==6800)
    throw new Error("GBLU画像のサイズが想定と異なります（14400×6800が必要）");
-  }
-
-  const sourceCanvas=document.createElement("canvas");
-  sourceCanvas.width=image.naturalWidth;
-  sourceCanvas.height=image.naturalHeight;
-  const sourceContext=sourceCanvas.getContext("2d",{willReadFrequently:true});
-  sourceContext.drawImage(image,0,0);
-  const source=sourceContext.getImageData(0,0,sourceCanvas.width,sourceCanvas.height);
-
-  const outputCanvas=document.createElement("canvas");
-  outputCanvas.width=width*2;
-  outputCanvas.height=height*2;
-  const outputContext=outputCanvas.getContext("2d");
-  const output=outputContext.createImageData(width*2,height*2);
-  const src=source.data,dst=output.data;
-  const srcW=sourceCanvas.width,srcH=sourceCanvas.height;
-  const outW=width*2,outH=height*2;
-
-  for(let y=0;y<outH;y++){
-   for(let x=0;x<outW;x++){
-    const geo=projection.invert([(x+.5)/2,(y+.5)/2]);
-    if(!geo)continue;
-    const lon=geo[0],lat=geo[1];
-    if(lon < -180 || lon > 180 || lat < -85 || lat > 85)continue;
-    // シェラン島は海域補正より優先し、島の陸地を保護する。
-    const isZealandLand=isInsideZealand(lon,lat);
-    // バルト海の補正範囲内は、ラスタの誤った陸地分類を採用せず水域として残す。
-    if(!isZealandLand && lon>=9 && lon<=30 && lat>=54 && lat<=66 && isInsideBalticSea(lon,lat))continue;
-    // 0.025度ラスタから最近傍セルを直接取得する。ぼかし・色混合なし。
-    const fx=(lon+180)/360*srcW-.5;
-    const fy=(85-lat)/170*srcH-.5;
-
-    // 海域はNoDataではなく明示的な標高外値 -50000 として扱う。
-    // 中心セルが海なら描画せず、陸地側の補間にも海の値を混ぜない。
-    const centerX=Math.max(0,Math.min(srcW-1,Math.round(fx)));
-    const centerY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
-    const centerIndex=src[(centerY*srcW+centerX)*4];
-    const centerValue=centerIndex===0?-50000:centerIndex;
-    if(centerValue===-50000 && !isZealandLand)continue;
-
-    // ぼかしなし：最も近い元セルの地形分類をそのまま表示する。
-    // カテゴリー値を平均・混色せず、元データの境界を維持する。
-    const sampleX=Math.max(0,Math.min(srcW-1,Math.round(fx)));
-    const sampleY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
-    const rawSampleIndex=src[(sampleY*srcW+sampleX)*4];
-    const sampleIndex=isZealandLand && rawSampleIndex===0 ? 1 : rawSampleIndex;
-    const color=terrainPaletteRgb[sampleIndex];
-    if(!color)continue;
-    const red=color[0],green=color[1],blue=color[2];
-    const total=1;
-    if(total<.25)continue;
-    const di=(y*outW+x)*4;
-    dst[di]=Math.round(red/total);
-    dst[di+1]=Math.round(green/total);
-    dst[di+2]=Math.round(blue/total);
-    dst[di+3]=255;
-   }
-  }
-  outputContext.putImageData(output,0,0);
-
-  terrainGroup.selectAll("*").remove();
-
-  terrainGroup.append("image")
-   .attr("x",0).attr("y",0)
-   .attr("width",width).attr("height",height)
-   .attr("preserveAspectRatio","none")
-   .attr("href",outputCanvas.toDataURL("image/png"))
-   .attr("pointer-events","none");
-
-  // 地形画像を地図の前面に配置する。現代の国境線は描き直さない。
-  terrainGroup.raise();
-  mapGroup.selectAll("g.terrain-boundaries").remove();
-
-  terrainReady=true;
-  terrainBlobAvailable=true;
+  terrainSourceImage=image;
+  if(!renderTerrainForCurrentView())
+   throw new Error("現在の表示範囲に地形データを描画できません");
+  terrainReady=true;terrainBlobAvailable=true;
   return true;
- }finally{
-  URL.revokeObjectURL(objectUrl);
- }
+ }finally{URL.revokeObjectURL(objectUrl);}
 }
 
 async function importGbluZip(file){
@@ -1837,7 +1858,13 @@ const zoom=d3.zoom()
  .on("zoom",event=>{
   rootGroup.attr("transform",event.transform);
   updateScreenMarkers(event.transform);
-});
+ })
+ .on("end",()=>{
+  if(terrainReady&&terrainEnabled){
+   try{renderTerrainForCurrentView();}
+   catch(error){console.error("GBLU zoom render failed:",error);}
+  }
+ });
 
 svg.call(zoom);
 
