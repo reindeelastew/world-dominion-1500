@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.25</title>
+<title>WORLD DOMINION 1.1.26</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.25 · World in 1500
+  Prototype 1.1.26 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -452,7 +452,7 @@ document.getElementById("toggleRight").onclick=()=>{
 const svg=d3.select("#world");
 const width=1200,height=650;
 let renderQuality="high";
-const renderQualityScale=()=>renderQuality==="low"?.5:1;
+const renderQualityScale=()=>renderQuality==="low"?.25:1;
 document.getElementById("renderQuality").addEventListener("change",event=>{
  renderQuality=event.target.value==="low"?"low":"high";
  document.getElementById("status").textContent=renderQuality==="low"?"低画質モード：描画解像度を下げています。":"高画質モード：通常の描画解像度です。";
@@ -2471,6 +2471,16 @@ function createCultureGradients(){
 let historyMode="politics";
 let activeLayer="political";
 
+let markerFramePending=false,latestMarkerTransform=null;
+function scheduleScreenMarkers(transform){
+ latestMarkerTransform=transform;
+ if(markerFramePending)return;
+ markerFramePending=true;
+ requestAnimationFrame(()=>{
+  markerFramePending=false;
+  if(latestMarkerTransform)updateScreenMarkers(latestMarkerTransform);
+ });
+}
 function updateScreenMarkers(transform){
  overlayGroup.selectAll("*").remove();
  occupiedLabels.length=0;
@@ -2580,7 +2590,8 @@ const zoom=d3.zoom()
  .on("zoom",event=>{
   rootGroup.attr("transform",event.transform);
   updateWorldCopyTransforms(event.transform);
-  updateScreenMarkers(event.transform);
+  // マーカー再配置はフレーム単位にまとめ、連続入力中のレイアウト負荷を抑える。
+  scheduleScreenMarkers(event.transform);
  })
  .on("end",()=>{
   // 地図の平行移動量は折り返さず、複製地図の配置で東西ラップを維持する。
