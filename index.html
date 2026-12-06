@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.19</title>
+<title>WORLD DOMINION 1.1.20</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -263,7 +263,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.19 · World in 1500
+  Prototype 1.1.20 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1199,7 +1199,7 @@ checkStoredGblu();
   }
   function carryingCapacityColor(score){
    if(score===null)return null;
-   return interpolateClimateColor([[105,74,62],[171,119,76],[218,190,116],[151,184,105],[48,133,79]],score,0,100);
+   return interpolateClimateColor([[155,99,61],[214,182,92],[165,185,77],[77,155,69],[23,107,53]],score,0,100);
   }
   // 馬・騎馬適性はCHELSA気候、ETOPO標高、GBLU地形分類から算出する自然環境指標。
   const horseForageScores=[0,30,45,95,55,100,100,45,75,65,45,35,85,30,15];
@@ -1268,7 +1268,7 @@ checkStoredGblu();
    labels.textContent="少雨・乾燥　　→　　多雨・湿潤";
   }else if(climateMode==="carrying_capacity"){
     title.textContent="人口扶養力・自然条件指数（0〜100）";
-    gradient.style.background="linear-gradient(90deg,#694a3e,#ab774c,#dabe74,#97b869,#30854f)";
+    gradient.style.background="linear-gradient(90deg,#9b633d,#d6b65c,#a5b94d,#4d9b45,#176b35)";
     labels.textContent="低い　　→　　高い（農耕・牧畜＋大河川沿いの灌漑補正）";
    }else if(climateMode.startsWith("agriculture")){
     const profile=cropProfiles[climateMode];
