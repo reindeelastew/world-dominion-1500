@@ -751,7 +751,7 @@ async function renderTerrainForCurrentView(){
   0,0,cropWidth,cropHeight);
  const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
  // 2倍解像度で描画し、表示時に縮小することで分類境界の斜め部分をアンチエイリアスする。
- const outputScale=2,outW=width*outputScale,outH=height*outputScale;
+ const outputScale=1,outW=width*outputScale,outH=height*outputScale;
  const outputCanvas=document.createElement("canvas");
  outputCanvas.width=outW;outputCanvas.height=outH;
  const outputContext=outputCanvas.getContext("2d");
