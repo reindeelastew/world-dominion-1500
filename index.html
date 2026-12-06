@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.2</title>
+<title>WORLD DOMINION 1.0.3</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.2 · World in 1500
+  Prototype 1.0.3 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -647,8 +647,8 @@ function renderTerrainForCurrentView(){
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
  const sourceCropWidth=sourceRight-sourceLeft+1,sourceCropHeight=sourceBottom-sourceTop+1;
  // 表示用解像度の最大2倍まで切り出す。全世界の巨大なRGBA配列は作らない。
- const cropWidth=Math.max(1,Math.min(sourceCropWidth,width*4));
- const cropHeight=Math.max(1,Math.min(sourceCropHeight,height*4));
+ const cropWidth=Math.max(1,Math.min(sourceCropWidth,width*2));
+ const cropHeight=Math.max(1,Math.min(sourceCropHeight,height*2));
  const cropCanvas=document.createElement("canvas");
  cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
  const cropContext=cropCanvas.getContext("2d",{willReadFrequently:true});
@@ -657,7 +657,8 @@ function renderTerrainForCurrentView(){
   sourceLeft,sourceTop,sourceCropWidth,sourceCropHeight,
   0,0,cropWidth,cropHeight);
  const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
- const outputScale=2,outW=width*outputScale,outH=height*outputScale;
+ // 画面の実ピクセル密度に合わせて1倍で描画。2倍描画の4倍の計算量を避ける。
+ const outputScale=1,outW=width*outputScale,outH=height*outputScale;
  const outputCanvas=document.createElement("canvas");
  outputCanvas.width=outW;outputCanvas.height=outH;
  const outputContext=outputCanvas.getContext("2d");
