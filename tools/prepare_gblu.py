@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Convert extracted GBLU GeoTIFF tiles into a compact 0.1-degree global raster.
+"""Convert extracted GBLU GeoTIFF tiles into a compact 0.025-degree global raster.
 
 The conversion is resumable: a NumPy mosaic and JSON manifest are checkpointed
 after every N successfully visited tiles. Re-running the command resumes from
@@ -19,9 +19,9 @@ from rasterio.enums import Resampling
 from rasterio.transform import from_origin
 from rasterio.warp import transform_bounds, reproject
 
-RESOLUTION = 0.1
-WIDTH = 3600
-HEIGHT = 1700
+RESOLUTION = 0.025
+WIDTH = 14400
+HEIGHT = 6800
 WEST = -180.0
 NORTH = 85.0
 TARGET_CRS = "EPSG:4326"
@@ -75,7 +75,7 @@ def main():
     parser.add_argument("input_dir", type=Path, help="Folder containing extracted .tif/.tiff tiles")
     parser.add_argument("--output-dir", type=Path, default=Path("gblu_output"))
     parser.add_argument("--max-tiles", type=int, default=0, help="Optional small test; 0 processes all tiles")
-    parser.add_argument("--checkpoint-every", type=int, default=5, help="Save resumable progress every N tiles")
+    parser.add_argument("--checkpoint-every", type=int, default=10, help="Save resumable progress every N tiles")
     parser.add_argument("--fresh", action="store_true", help="Discard the previous checkpoint and start over")
     args = parser.parse_args()
 
@@ -169,7 +169,7 @@ def main():
         indexed[mosaic == code] = index
         legend[str(index)] = int(code)
 
-    image_path = args.output_dir / "gblu_0.1deg.png"
+    image_path = args.output_dir / "gblu_0.025deg.png"
     legend_path = args.output_dir / "gblu_legend.json"
     Image.fromarray(indexed, mode="L").save(image_path, optimize=True)
     legend_path.write_text(
