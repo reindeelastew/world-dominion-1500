@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.8.1</title>
+<title>WORLD DOMINION 0.8.6</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.5 · World in 1500
+  Prototype 0.8.6 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -274,7 +274,7 @@ footer{
  <div class="section">DATABASE</div>
  <div style="font-size:11px;color:var(--muted);line-height:1.8">
   地理：Natural Earth<br>
-  地形：GBLU v1.1・0.1°集約<br>
+  地形：GBLU v1.1・0.025°集約<br>
   気候：CHELSA v2.1・0.1°集約<br>
   気候基準：1981–2010年平均<br>
   歴史：地域別データベース<br>
@@ -515,8 +515,8 @@ async function loadTerrain(){
    image.onerror=()=>reject(new Error("GBLU画像を読み込めません"));
    image.src=objectUrl;
   });
-  if(image.naturalWidth!==3600||image.naturalHeight!==1700){
-   throw new Error("GBLU画像のサイズが想定と異なります（3600×1700が必要）");
+  if(image.naturalWidth!==14400||image.naturalHeight!==6800){
+   throw new Error("GBLU画像のサイズが想定と異なります（14400×6800が必要）");
   }
 
   const sourceCanvas=document.createElement("canvas");
@@ -541,11 +541,9 @@ async function loadTerrain(){
     if(!geo)continue;
     const lon=geo[0],lat=geo[1];
     if(lon < -180 || lon > 180 || lat < -85 || lat > 85)continue;
-    // 0.1度ラスタの周囲3×3セルをガウス重みで混色し、
-    // 分類境界の四角い段差を抑える。元データは変更・再生成しない。
+    // 0.025度ラスタから最近傍セルを直接取得する。ぼかし・色混合なし。
     const fx=(lon+180)/360*srcW-.5;
     const fy=(85-lat)/170*srcH-.5;
-    const x0=Math.floor(fx),y0=Math.floor(fy);
 
     // 海域はNoDataではなく明示的な標高外値 -50000 として扱う。
     // 中心セルが海なら描画せず、陸地側の補間にも海の値を混ぜない。
@@ -602,12 +600,12 @@ async function importGbluZip(file){
  try{
   if(!window.JSZip)throw new Error("ZIP展開ライブラリを読み込めません");
   const zip=await JSZip.loadAsync(file);
-  const pngFile=zip.file("gblu_0.1deg.png");
+  const pngFile=zip.file("gblu_0.025deg.png");
   const legendFile=zip.file("gblu_legend.json");
   if(!pngFile||!legendFile)throw new Error("ZIP内にgblu_0.1deg.pngまたはgblu_legend.jsonがありません");
   const legend=JSON.parse(await legendFile.async("text"));
-  if(legend.width!==3600||legend.height!==1700||legend.resolution_degrees!==0.1){
-   throw new Error("このGBLUデータは想定している3600×1700・0.1度版ではありません");
+  if(legend.width!==14400||legend.height!==6800||legend.resolution_degrees!==0.025){
+   throw new Error("このGBLUデータは想定している14400×6800・0.025度版ではありません");
   }
   const pngBlob=await pngFile.async("blob");
   const testUrl=URL.createObjectURL(pngBlob);
@@ -618,8 +616,8 @@ async function importGbluZip(file){
     testImage.onerror=()=>reject(new Error("ZIP内の地形画像が壊れているようです"));
     testImage.src=testUrl;
    });
-   if(testImage.naturalWidth!==3600||testImage.naturalHeight!==1700){
-    throw new Error("地形画像のサイズが3600×1700ではありません");
+   if(testImage.naturalWidth!==14400||testImage.naturalHeight!==6800){
+    throw new Error("地形画像のサイズが14400×6800ではありません");
    }
   }finally{
    URL.revokeObjectURL(testUrl);
@@ -631,7 +629,7 @@ async function importGbluZip(file){
   if(!ok)throw new Error("地形レイヤーを作成できません");
   setTerrainMode(true);
   document.getElementById("status").textContent=
-   "GBLU v1.1の地形データを登録しました（3600×1700・0.1度）";
+   "GBLU v1.1の地形データを登録しました（14400×6800・0.025度）";
  }catch(error){
   console.error("GBLU import failed:",error);
   button.textContent="⛰ GBLU読み込み失敗";
