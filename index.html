@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.21</title>
+<title>WORLD DOMINION 1.1.22</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -263,7 +263,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.21 · World in 1500
+  Prototype 1.1.22 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1157,13 +1157,15 @@ checkStoredGblu();
    const pasture=pasturePotentialScores[vegetation]??30;
    const water=rangeSuitability(precip,40,250,1100,2800);
    const highland=elevation<=2200?100:elevation<4000?100-(elevation-2200)/18:0;
-   // 大河川沿いは、乾燥気候でも灌漑によって農耕が成立しうる。
-   // 河川中心線から約10km以内を強く、約100km以内を弱く補正する。
+   // 河川補正は近傍の平坦地を中心に適用。山地・急斜面では弱める。
    const riverAlpha=riverIrrigationPixels?riverIrrigationPixels[sy*3600+sx]:0;
-   const irrigationFactor=riverAlpha>=190?1:riverAlpha>=105?.78:riverAlpha>=35?.48:0;
+   const slope=terrainSlopeScore(sx,sy,lat);
+   const floodplainFactor=slope>=85?1:slope>=65?.65:slope>=45?.25:0;
+   const irrigationFactor=(riverAlpha>=190?1:riverAlpha>=105?.72:riverAlpha>=35?.35:0)*floodplainFactor;
    const irrigatedCrop=irrigationFactor>0?agricultureSuitabilityAt(sx,sy,temp,900,lat):0;
    const effectiveCrop=Math.max(crop,irrigatedCrop*irrigationFactor);
-   const riverBonus=riverAlpha>=190?13:riverAlpha>=105?8:riverAlpha>=35?3:0;
+   const riverBaseBonus=riverAlpha>=190?11:riverAlpha>=105?6:riverAlpha>=35?2:0;
+   const riverBonus=riverBaseBonus*floodplainFactor;
    return Math.max(0,Math.min(100,Math.round(effectiveCrop*.62+pasture*.23+water*.10+highland*.05+riverBonus)));
   }
   async function prepareRiverIrrigationRaster(){
@@ -1191,12 +1193,12 @@ checkStoredGblu();
      ctx.strokeStyle="rgba(30,120,210,"+alpha+")";ctx.lineWidth=widthForFeature(feature);ctx.lineCap="round";ctx.lineJoin="round";ctx.stroke();
     }
    };
-   // scalerankが小さい主要河川ほど広い灌漑・氾濫原影響圏を仮定する。
-   // 0〜2：大河川、3〜4：地域主要河川。0.1度格子上の概算バッファ。
+   // 河川規模に応じた比較的狭い近傍バッファ。氾濫原の実測範囲ではなく概算。
+   // 0〜2：大河川、3〜4：地域主要河川。0.1度格子上の幅を前版より縮小。
    const rankOf=feature=>Number.isFinite(Number(feature.properties?.scalerank))?Number(feature.properties.scalerank):4;
-   drawLines(data.features||[],feature=>rankOf(feature)<=2?20:12,.28);
-   drawLines(data.features||[],feature=>rankOf(feature)<=2?10:6,.55);
-   drawLines(data.features||[],feature=>rankOf(feature)<=2?3.2:2.2,.92);
+   drawLines(data.features||[],feature=>rankOf(feature)<=2?8:5,.24);
+   drawLines(data.features||[],feature=>rankOf(feature)<=2?4:2.5,.52);
+   drawLines(data.features||[],feature=>rankOf(feature)<=2?2.2:1.5,.92);
    const rgba=ctx.getImageData(0,0,3600,1700).data,mask=new Uint8Array(3600*1700);
    for(let i=0,j=3;i<mask.length;i++,j+=4)mask[i]=rgba[j];
    riverIrrigationPixels=mask;riverIrrigationReady=true;return true;
@@ -1365,7 +1367,7 @@ checkStoredGblu();
      updateClimateLegend();
      document.getElementById("maplabel").textContent=next==="carrying_capacity"?"世界地図 · 人口扶養力（自然条件）":next==="vegetation"?"世界地図 · 推定自然植生":next==="horse_husbandry"?"世界地図 · 馬の飼育適性":next==="horse_cavalry"?"世界地図 · 騎馬適性":"世界地図 · "+(cropProfiles[climateMode]?.name||"総合農業")+"適性";
     }
-    status.textContent=next==="carrying_capacity"?"人口扶養力レイヤーを計算しました。大河川沿いの灌漑可能性を概算反映しています。土壌・河川流量・灌漑技術・歴史的開拓は未反映です。":next==="vegetation"?"植生レイヤーを更新しました。気候・標高・地形起伏を使った概算です（土壌・季節性・人為的改変は未反映）。":next.startsWith("horse")?"馬の適性レイヤーを計算しました。自然環境に基づく概算で、飼育技術・歴史・社会条件は含みません。":"農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
+    status.textContent=next==="carrying_capacity"?"人口扶養力レイヤーを計算しました。大河川近傍の平坦地を中心に灌漑可能性を概算反映しています。氾濫原・土壌・河川流量・灌漑技術・歴史的開拓は未反映です。":next==="vegetation"?"植生レイヤーを更新しました。気候・標高・地形起伏を使った概算です（土壌・季節性・人為的改変は未反映）。":next.startsWith("horse")?"馬の適性レイヤーを計算しました。自然環境に基づく概算で、飼育技術・歴史・社会条件は含みません。":"農業適性レイヤーを計算しました。気候・標高・傾斜による試作評価です（土壌条件は未反映）。";
    }catch(error){
     climateMode=previous;event.target.value=previous;
     status.textContent="このレイヤーにはCHELSA気候・ETOPO標高・GBLU地形の3データが必要です："+(error.message||String(error));
