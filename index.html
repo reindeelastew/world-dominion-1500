@@ -1053,7 +1053,7 @@ checkStoredGblu();
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
     const si=(sy*3600+sx)*4,di=(y*outW+x)*4;
     const temp=climateTemperatureAt(si),precip=climatePrecipitationAt(si);
-     const color=climateMode==="agriculture"
+     const color=climateMode.startsWith("agriculture")
       ?agricultureColor(agricultureSuitabilityAt(sx,sy,temp,precip,lat))
       :climateColor(temp,precip);
      if(!color)continue;
