@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.5</title>
+<title>WORLD DOMINION 1.0.6</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.5 · World in 1500
+  Prototype 1.0.6 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -611,7 +611,9 @@ async function checkStoredGblu(){
 }
 
 // 現在のGBLU画像はデコード済みImageとして保持し、必要な範囲だけ切り出す。
-function renderTerrainForCurrentView(){
+let terrainRenderToken=0;
+async function renderTerrainForCurrentView(){
+ const renderToken=++terrainRenderToken;
  if(!terrainSourceImage)return false;
  const transform=d3.zoomTransform(svg.node());
  const viewA=transform.invert([0,0]),viewB=transform.invert([width,height]);
@@ -665,6 +667,10 @@ function renderTerrainForCurrentView(){
  const output=outputContext.createImageData(outW,outH),dst=output.data;
  const mapSpanX=mapMaxX-mapMinX,mapSpanY=mapMaxY-mapMinY;
  for(let y=0;y<outH;y++){
+  if(y%12===0){
+   if(renderToken!==terrainRenderToken)return false;
+   await new Promise(resolve=>requestAnimationFrame(resolve));
+  }
   const mapY=mapMinY+(y+.5)/outH*mapSpanY;
   for(let x=0;x<outW;x++){
    const mapX=mapMinX+(x+.5)/outW*mapSpanX;
@@ -692,6 +698,7 @@ function renderTerrainForCurrentView(){
    dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;
   }
  }
+ if(renderToken!==terrainRenderToken)return false;
  outputContext.putImageData(output,0,0);
  terrainGroup.selectAll("image.terrain-raster").data([null]).join("image")
   .attr("class","terrain-raster")
@@ -769,6 +776,7 @@ async function importGbluZip(file){
 
 function setTerrainMode(enabled){
  terrainEnabled=enabled;
+ if(!enabled)terrainRenderToken++;
  terrainGroup.style("display",enabled?"":"none");
  if(terrainFeatureGroup)terrainFeatureGroup.style("display","none");
  mapboxElement.classList.toggle("terrain-mode",enabled);
@@ -1865,8 +1873,7 @@ const zoom=d3.zoom()
  })
  .on("end",()=>{
   if(terrainReady&&terrainEnabled){
-   try{renderTerrainForCurrentView();}
-   catch(error){console.error("GBLU zoom render failed:",error);}
+   renderTerrainForCurrentView().catch(error=>console.error("GBLU zoom render failed:",error));
   }
  });
 
