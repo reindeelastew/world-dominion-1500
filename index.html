@@ -518,6 +518,24 @@ async function loadTerrain(){
    .attr("href",outputCanvas.toDataURL("image/png"))
    .attr("pointer-events","none");
 
+  // 国土ポリゴンの上に地形画像を配置し、その上に国境線だけを描き直す。
+  // これにより、国土の塗りつぶしが地形色を覆うことを防ぐ。
+  terrainGroup.raise();
+  mapGroup.selectAll("g.terrain-boundaries").remove();
+  const boundaryGroup=mapGroup.append("g")
+   .attr("class","terrain-boundaries")
+   .attr("pointer-events","none");
+  const countryFeatures=mapGroup.selectAll("path.country").data();
+  boundaryGroup.selectAll("path")
+   .data(countryFeatures)
+   .join("path")
+   .attr("d",path)
+   .attr("fill","none")
+   .attr("stroke","#26343b")
+   .attr("stroke-opacity",.78)
+   .attr("stroke-width",.48)
+   .attr("vector-effect","non-scaling-stroke");
+
   terrainReady=true;
   terrainBlobAvailable=true;
   return true;
