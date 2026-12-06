@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.6.8</title>
+<title>WORLD DOMINION 0.8.0</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -113,6 +113,16 @@ button:hover,button.active{
 }
 #mapbox.terrain-mode .terrain-note{display:block}
 #mapbox.terrain-mode .legend{opacity:.78}
+.climate-controls{position:absolute;left:12px;top:148px;z-index:12;display:flex;gap:5px;align-items:center}
+.climate-controls button{font-size:11px;padding:8px 10px;background:#182936ed;border-color:#71818a;box-shadow:0 2px 8px #0005}
+.climate-controls button.active{background:#315e70;border-color:#8cc7d8}
+.climate-controls select{font-size:11px;padding:8px;max-width:132px;background:#182936ed}
+.climate-note{position:absolute;left:12px;top:190px;z-index:11;background:#142b38e8;border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:10px;color:#d4e3e7;pointer-events:none;display:none;max-width:260px}
+#mapbox.climate-mode .climate-note{display:block}
+#mapbox.climate-mode .legend{display:none}
+.climate-legend{position:absolute;left:12px;bottom:12px;z-index:11;background:#142b38ed;border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:10px;color:#d9e4e7;line-height:1.6;display:none;pointer-events:none;min-width:185px}
+#mapbox.climate-mode .climate-legend{display:block}
+.climate-gradient{height:9px;border-radius:3px;margin:5px 0;background:linear-gradient(90deg,#274b9b,#55a9c7,#e5d68a,#d86a35,#9c2525)}
 
 .maplabel{
  position:absolute;top:12px;left:58px;
@@ -265,6 +275,7 @@ footer{
  <div style="font-size:11px;color:var(--muted);line-height:1.8">
   地理：Natural Earth<br>
   地形：GBLU v1.1・0.1°集約<br>
+  気候：CHELSA v2.1・0.1°集約<br>
   歴史：地域別データベース<br>
   初期年代：西暦1500年<br>
   政治境界：世界規模データ<br>参照スナップショット：1502年<br>
@@ -278,6 +289,21 @@ footer{
  <button id="terrainToggle" class="terrain-toggle" type="button">⛰ GBLU地形を読み込む</button>
  <input id="terrainFile" type="file" accept=".zip,application/zip" hidden>
  <div class="terrain-note">GBLU v1.1 · 平原／丘陵／山地（起伏・標高区分）</div>
+ <div class="climate-controls">
+  <button id="climateToggle" type="button">☀ 気候データを読み込む</button>
+  <select id="climateMode" aria-label="気候表示">
+   <option value="temperature">年平均気温</option>
+   <option value="precipitation">年間降水量</option>
+   <option value="zones">簡易気候帯</option>
+  </select>
+ </div>
+ <input id="climateFile" type="file" accept=".zip,application/zip" hidden>
+ <div class="climate-note">CHELSA v2.1 · 1981–2010年平均（現代気候の基準値）</div>
+ <div class="climate-legend" id="climateLegend">
+  <b id="climateLegendTitle">年平均気温</b>
+  <div class="climate-gradient" id="climateGradient"></div>
+  <div id="climateLegendLabels">低温 ← → 高温</div>
+ </div>
  <div class="legend">
   <span style="color:#f2dfaa">●</span> 都市・集落<br>
   <span style="color:#e5c47d">●</span> 文化圏<br>
@@ -392,6 +418,16 @@ const mapboxElement=document.getElementById("mapbox");
 const terrainGroup=mapGroup.append("g")
  .attr("class","terrain-layer")
  .style("display","none");
+const climateGroup=mapGroup.append("g")
+ .attr("class","climate-layer")
+ .style("display","none");
+let climateEnabled=false;
+let climateReady=false;
+let climateMode="temperature";
+let climateBlobAvailable=false;
+let climateTempPixels=null;
+let climatePrecipPixels=null;
+let climateObjectUrls=[];
 let terrainFeatureGroup=null;
 let terrainReady=false;
 let terrainEnabled=false;
@@ -400,6 +436,8 @@ let terrainEnabled=false;
 const GBLU_DB_NAME="world-dominion-gblu";
 const GBLU_STORE_NAME="assets";
 const GBLU_KEY="gblu-png";
+const CLIMATE_TEMP_KEY="climate-temp-png";
+const CLIMATE_PRECIP_KEY="climate-precip-png";
 let terrainBlobAvailable=false;
 
 const terrainPalette=[
@@ -596,7 +634,7 @@ function setTerrainMode(enabled){
   .attr("stroke-width",0);
  mapGroup.selectAll("g.terrain-boundaries").remove();
  historyGroup.selectAll("path.polity-core:not(.player-nation)")
-  .attr("fill-opacity",enabled?0:.82);
+  .attr("fill-opacity",(enabled||climateEnabled)?0:.82);
  const button=document.getElementById("terrainToggle");
  button.classList.toggle("active",enabled);
  button.textContent=enabled?"⛰ GBLU地形：ON":"⛰ GBLU地形：OFF";
@@ -636,6 +674,172 @@ document.getElementById("terrainFile").addEventListener("change",event=>{
 });
 
 checkStoredGblu();
+
+ // ==========================================
+ // CLIMATE DATA: CHELSA v2.1 (1981-2010)
+ // ==========================================
+ async function getClimateBlob(key){
+  const db=await openGbluDB();
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction(GBLU_STORE_NAME,"readonly");
+   const req=tx.objectStore(GBLU_STORE_NAME).get(key);
+   req.onsuccess=()=>{const value=req.result||null;db.close();resolve(value);};
+   req.onerror=()=>{db.close();reject(req.error);};
+  });
+ }
+ async function saveClimateBlob(key,blob){
+  const db=await openGbluDB();
+  return new Promise((resolve,reject)=>{
+   const tx=db.transaction(GBLU_STORE_NAME,"readwrite");
+   tx.objectStore(GBLU_STORE_NAME).put(blob,key);
+   tx.oncomplete=()=>{db.close();resolve(true);};
+   tx.onerror=()=>{db.close();reject(tx.error||new Error("気候データを保存できません"));};
+  });
+ }
+ async function checkStoredClimate(){
+  try{
+   climateBlobAvailable=!!(await getClimateBlob(CLIMATE_TEMP_KEY))&&!!(await getClimateBlob(CLIMATE_PRECIP_KEY));
+   document.getElementById("climateToggle").textContent=climateBlobAvailable?"☀ 気候レイヤー：OFF":"☀ 気候データを読み込む";
+  }catch(error){console.warn("Climate storage check:",error);}
+ }
+ function climateImagePixels(blob){
+  return new Promise((resolve,reject)=>{
+   const url=URL.createObjectURL(blob),image=new Image();
+   image.onload=()=>{
+    try{
+     if(image.naturalWidth!==3600||image.naturalHeight!==1700)throw new Error("気候画像は3600×1700である必要があります");
+     const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
+     const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(image,0,0);
+     resolve({data:ctx.getImageData(0,0,3600,1700).data,url});
+    }catch(error){URL.revokeObjectURL(url);reject(error);}
+   };
+   image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("気候画像を読み込めません"));};
+   image.src=url;
+  });
+ }
+ async function loadClimate(){
+  if(climateReady)return true;
+  const tempBlob=await getClimateBlob(CLIMATE_TEMP_KEY),precipBlob=await getClimateBlob(CLIMATE_PRECIP_KEY);
+  if(!tempBlob||!precipBlob)throw new Error("気候データZIPを先に読み込んでください");
+  const [temp,precip]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
+  climateObjectUrls.forEach(URL.revokeObjectURL);climateObjectUrls=[temp.url,precip.url];
+  climateTempPixels=temp.data;climatePrecipPixels=precip.data;
+  renderClimateRaster();climateReady=true;return true;
+ }
+ function climateTemperatureAt(i){
+  const code=climateTempPixels[i]*256+climateTempPixels[i+1];
+  return code===0?null:(code-10000)/10;
+ }
+ function climatePrecipitationAt(i){
+  const code=climatePrecipPixels[i]*256+climatePrecipPixels[i+1];
+  return code===0?null:code-1;
+ }
+ function interpolateClimateColor(stops,value,min,max){
+  const t=Math.max(0,Math.min(1,(value-min)/(max-min))),scaled=t*(stops.length-1);
+  const index=Math.min(stops.length-2,Math.floor(scaled)),local=scaled-index,a=stops[index],b=stops[index+1];
+  return a.map((v,k)=>Math.round(v+(b[k]-v)*local));
+ }
+ function climateColor(temp,precip){
+  if(temp===null||precip===null)return null;
+  if(climateMode==="temperature")return interpolateClimateColor([[35,67,139],[61,139,190],[180,205,170],[239,199,104],[211,102,54],[139,35,38]],temp,-20,35);
+  if(climateMode==="precipitation")return interpolateClimateColor([[224,205,151],[198,176,116],[137,174,139],[75,151,159],[38,103,148],[34,65,116]],Math.min(precip,4000),0,4000);
+  // 年平均気温と年降水量による簡易区分。ケッペン分類そのものではない。
+  if(temp<0)return [192,211,222];
+  if(precip<250)return [194,151,91];
+  if(precip<500)return [218,190,119];
+  if(temp>=18&&precip>=1500)return [62,139,91];
+  if(temp>=18)return [157,174,91];
+  if(temp>=10)return [91,151,135];
+  if(temp>=5)return [84,125,160];
+  return [127,151,181];
+ }
+ function renderClimateRaster(){
+  if(!climateTempPixels||!climatePrecipPixels)return;
+  const outW=width*2,outH=height*2,canvas=document.createElement("canvas");
+  canvas.width=outW;canvas.height=outH;
+  const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
+  for(let y=0;y<outH;y++){
+   for(let x=0;x<outW;x++){
+    const geo=projection.invert([(x+.5)/2,(y+.5)/2]);if(!geo)continue;
+    const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
+    const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)/360*3600)));
+    const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
+    const si=(sy*3600+sx)*4,di=(y*outW+x)*4;
+    const color=climateColor(climateTemperatureAt(si),climatePrecipitationAt(si));if(!color)continue;
+    dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=238;
+   }
+  }
+  ctx.putImageData(image,0,0);climateGroup.selectAll("*").remove();
+  climateGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height)
+   .attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
+  climateGroup.raise();updateClimateLegend();
+ }
+ function updateClimateLegend(){
+  const title=document.getElementById("climateLegendTitle"),gradient=document.getElementById("climateGradient"),labels=document.getElementById("climateLegendLabels");
+  if(climateMode==="temperature"){
+   title.textContent="年平均気温";gradient.style.background="linear-gradient(90deg,#23438b,#3d8bbe,#b4cdaa,#efc768,#d36636,#8b2326)";
+   labels.textContent="−20℃以下　　0℃　　15℃　　30℃以上";
+  }else if(climateMode==="precipitation"){
+   title.textContent="年間降水量";gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
+   labels.textContent="少雨・乾燥　　→　　多雨・湿潤";
+  }else{
+   title.textContent="簡易気候帯（暫定）";gradient.style.background="linear-gradient(90deg,#c0d3de,#7f97b5,#5b9787,#9dae5b,#3e8b5b,#c2965b)";
+   labels.textContent="寒帯・寒冷帯・温帯・熱帯・乾燥帯";
+  }
+ }
+ function setClimateMode(enabled){
+  climateEnabled=enabled;climateGroup.style("display",enabled?"":"none");
+  mapboxElement.classList.toggle("climate-mode",enabled);
+  mapGroup.selectAll("path.country").attr("fill-opacity",(enabled||terrainEnabled)?0:1);
+  historyGroup.selectAll("path.polity-core:not(.player-nation)").attr("fill-opacity",(enabled||terrainEnabled)?0:.82);
+  const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
+  button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
+  if(enabled){climateGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent="世界地図 · 気候レイヤー（1981–2010）";}
+  else document.getElementById("maplabel").textContent=terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
+ }
+ async function importClimateZip(file){
+  const button=document.getElementById("climateToggle");button.disabled=true;button.textContent="☀ 気候データ確認中…";
+  try{
+   if(!window.JSZip)throw new Error("ZIP展開ライブラリを読み込めません");
+   const zip=await JSZip.loadAsync(file),metaFile=zip.file("climate_metadata.json"),tempFile=zip.file("climate_temperature.png"),precipFile=zip.file("climate_precipitation.png");
+   if(!metaFile||!tempFile||!precipFile)throw new Error("ZIP内に climate_metadata.json / climate_temperature.png / climate_precipitation.png が必要です");
+   const meta=JSON.parse(await metaFile.async("text"));
+   if(meta.width!==3600||meta.height!==1700||meta.resolution_degrees!==0.1||meta.source!=="CHELSA v2.1"||meta.temperature_encoding!=="decicelsius_plus_10000"||meta.precipitation_encoding!=="millimeters_plus_1")throw new Error("気候データの仕様が違います。最新版の変換ノートブックを使ってください");
+   const tempBlob=await tempFile.async("blob"),precipBlob=await precipFile.async("blob");
+   const [t,p]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
+   URL.revokeObjectURL(t.url);URL.revokeObjectURL(p.url);
+   await saveClimateBlob(CLIMATE_TEMP_KEY,tempBlob);await saveClimateBlob(CLIMATE_PRECIP_KEY,precipBlob);
+   climateBlobAvailable=true;climateReady=false;await loadClimate();setClimateMode(true);
+   document.getElementById("status").textContent="CHELSA v2.1 気候データを登録しました（1981–2010年平均・0.1°）";
+  }catch(error){
+   console.error("Climate import failed:",error);button.textContent="☀ 気候読み込み失敗";
+   document.getElementById("status").textContent=error.message||"気候データを読み込めませんでした";
+  }finally{
+   button.disabled=false;document.getElementById("climateFile").value="";
+   if(!climateEnabled)button.textContent=climateBlobAvailable?"☀ 気候レイヤー：OFF":"☀ 気候データを読み込む";
+  }
+ }
+ document.getElementById("climateToggle").onclick=async()=>{
+  if(climateEnabled){setClimateMode(false);return;}
+  try{
+   const temp=await getClimateBlob(CLIMATE_TEMP_KEY),precip=await getClimateBlob(CLIMATE_PRECIP_KEY);
+   if(!temp||!precip){
+    document.getElementById("status").textContent="変換ノートブックで作成した climate_data.zip を選択してください。読み込み後はこのブラウザに保存されます。";
+    document.getElementById("climateFile").click();return;
+   }
+   const button=document.getElementById("climateToggle");button.disabled=true;button.textContent="☀ 気候データを描画中…";
+   await loadClimate();setClimateMode(true);
+  }catch(error){console.error(error);document.getElementById("status").textContent=error.message||"気候データを読み込めませんでした";}
+  finally{document.getElementById("climateToggle").disabled=false;}
+ };
+ document.getElementById("climateFile").addEventListener("change",event=>{
+  const file=event.target.files&&event.target.files[0];if(file)importClimateZip(file);
+ });
+ document.getElementById("climateMode").addEventListener("change",event=>{
+  climateMode=event.target.value;if(climateReady)renderClimateRaster();if(climateEnabled)updateClimateLegend();
+ });
+ checkStoredClimate();
+
 // ==========================================
 // 3. CULTURES
 // ==========================================
@@ -1616,7 +1820,7 @@ function renderPolities(){
    ?path({type:"Feature",geometry:d.geometry})
    :path(polityPolygon(d)))
   .attr("fill",d=>d.color)
-  .attr("fill-opacity",terrainEnabled?0:.82)
+  .attr("fill-opacity",(terrainEnabled||climateEnabled)?0:.82)
   .attr("stroke","#172832")
   .attr("stroke-opacity",.72)
   .attr("stroke-width",.65)
@@ -1786,7 +1990,7 @@ async function loadMap(){
    .attr("class","country")
    .attr("d",path)
    .attr("fill","#61757a")
-   .attr("fill-opacity",terrainEnabled?0:1)
+   .attr("fill-opacity",(terrainEnabled||climateEnabled)?0:1)
    // 現代の国別境界は描かず、陸地のベース形状だけを利用する。
    .attr("stroke","none")
    .attr("stroke-opacity",0)
