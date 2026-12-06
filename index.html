@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.0.9</title>
+<title>WORLD DOMINION 1.1.0</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -249,7 +249,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.0.9 · World in 1500
+  Prototype 1.1.0 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1077,7 +1077,7 @@ checkStoredGblu();
     const profile=cropProfiles[climateMode];
     title.textContent=profile?profile.name+"の栽培適性（0〜100）":"農業適性・総合（0〜100）";
     gradient.style.background="linear-gradient(90deg,#915b40,#be9158,#deca7e,#97b86f,#3f8b56)";
-    labels.textContent="低い　　→　　高い（年平均気温・年間降水量・標高・傾斜）";
+    labels.textContent="低い　　→　　高い（年平均気候・標高・傾斜／季節性・土壌・灌漑は未考慮）";
    }else if(climateMode==="vegetation"){
    title.textContent="推定自然植生";
    gradient.style.background="linear-gradient(90deg,#e2ebef,#b9c9be,#30695b,#c7b16f,#37805b,#18693f)";
