@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.2 · World in 1500
+  Prototype 0.8.3 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -583,15 +583,27 @@ async function loadTerrain(){
   outputContext.putImageData(output,0,0);
 
   terrainGroup.selectAll("*").remove();
+
+  // GBLUラスタをNatural Earthの陸地ポリゴンでクリップする。
+  // ラスタ側のNoDataや補間結果に依存せず、海・内海・海峡は必ず透明に保つ。
+  defs.select("#gblu-land-clip").remove();
+  const landClip=defs.append("clipPath")
+   .attr("id","gblu-land-clip")
+   .attr("clipPathUnits","userSpaceOnUse");
+  mapGroup.selectAll("path.country").each(function(){
+   const d=d3.select(this).attr("d");
+   if(d)landClip.append("path").attr("d",d).attr("clip-rule","evenodd");
+  });
+
   terrainGroup.append("image")
    .attr("x",0).attr("y",0)
    .attr("width",width).attr("height",height)
    .attr("preserveAspectRatio","none")
    .attr("href",outputCanvas.toDataURL("image/png"))
    .attr("pointer-events","none");
+  terrainGroup.attr("clip-path","url(#gblu-land-clip)");
 
-  // 地形画像を地図の前面に配置する。
-  // 現代の国境線は1500年シナリオには不要なので描き直さない。
+  // 地形画像を地図の前面に配置する。現代の国境線は描き直さない。
   terrainGroup.raise();
   mapGroup.selectAll("g.terrain-boundaries").remove();
 
