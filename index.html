@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.3 · World in 1500
+  Prototype 0.8.4 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -547,12 +547,13 @@ async function loadTerrain(){
     const fy=(85-lat)/170*srcH-.5;
     const x0=Math.floor(fx),y0=Math.floor(fy);
 
-    // 中心セルがNoData（海域）の場合は必ず透明にする。
-    // 周囲の陸地セルだけで補間して海峡・海岸を埋めてしまうのを防ぐ。
+    // 海域はNoDataではなく明示的な標高外値 -50000 として扱う。
+    // 中心セルが海なら描画せず、陸地側の補間にも海の値を混ぜない。
     const centerX=Math.max(0,Math.min(srcW-1,Math.round(fx)));
     const centerY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
     const centerIndex=src[(centerY*srcW+centerX)*4];
-    if(!terrainPaletteRgb[centerIndex])continue;
+    const centerValue=centerIndex===0?-50000:centerIndex;
+    if(centerValue===-50000)continue;
 
     const sigma=.85,invTwoSigma2=1/(2*sigma*sigma);
     let red=0,green=0,blue=0,total=0;
@@ -564,7 +565,9 @@ async function loadTerrain(){
       const dx=(x0+ox)-fx;
       const weight=Math.exp(-(dx*dx+dy*dy)*invTwoSigma2);
       const classIndex=src[(py*srcW+px)*4];
-      const color=terrainPaletteRgb[classIndex];
+      const terrainValue=classIndex===0?-50000:classIndex;
+      if(terrainValue===-50000)continue;
+      const color=terrainPaletteRgb[terrainValue];
       if(!color)continue;
       red+=color[0]*weight;
       green+=color[1]*weight;
@@ -584,24 +587,12 @@ async function loadTerrain(){
 
   terrainGroup.selectAll("*").remove();
 
-  // GBLUラスタをNatural Earthの陸地ポリゴンでクリップする。
-  // ラスタ側のNoDataや補間結果に依存せず、海・内海・海峡は必ず透明に保つ。
-  defs.select("#gblu-land-clip").remove();
-  const landClip=defs.append("clipPath")
-   .attr("id","gblu-land-clip")
-   .attr("clipPathUnits","userSpaceOnUse");
-  mapGroup.selectAll("path.country").each(function(){
-   const d=d3.select(this).attr("d");
-   if(d)landClip.append("path").attr("d",d).attr("clip-rule","evenodd");
-  });
-
   terrainGroup.append("image")
    .attr("x",0).attr("y",0)
    .attr("width",width).attr("height",height)
    .attr("preserveAspectRatio","none")
    .attr("href",outputCanvas.toDataURL("image/png"))
    .attr("pointer-events","none");
-  terrainGroup.attr("clip-path","url(#gblu-land-clip)");
 
   // 地形画像を地図の前面に配置する。現代の国境線は描き直さない。
   terrainGroup.raise();
