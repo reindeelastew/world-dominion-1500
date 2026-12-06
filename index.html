@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.22</title>
+<title>WORLD DOMINION 1.1.23</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -263,7 +263,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.22 · World in 1500
+  Prototype 1.1.23 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1031,9 +1031,11 @@ checkStoredGblu();
  function vegetationClassAt(sx,sy,temp,precip){
   const base=vegetationClass(temp,precip);
   if(base===null)return null;
+  const gi=(sy*3600+sx)*4;
+  // 海陸判定は標高0mではなくGBLUの有効陸地セルを使う。カスピ海沿岸などの海面下の陸地を残す。
+  if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
   const elevation=demElevationAt(sx,sy);
-  // 海洋・海面以下・標高データ欠損セルには陸上植生を割り当てない。
-  if(elevation===null||elevation<=0)return null;
+  if(elevation===null)return null;
   // 標高に伴う気温低下を概算（約6℃/km）。高山帯を平地と同じ森林にしない。
   const adjustedTemp=temp-elevation*0.006;
   let cls=vegetationClass(adjustedTemp,precip);
@@ -1115,7 +1117,7 @@ checkStoredGblu();
    if(temp===null||precip===null)return null;
    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);
-   if(elevation===null||elevation<=0)return null;
+   if(elevation===null)return null;
    const profile=cropProfiles[climateMode];
    let tempScore,rainScore,elevationScore;
    if(profile){
@@ -1150,7 +1152,7 @@ checkStoredGblu();
    const gi=(sy*3600+sx)*4;
    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);
-   if(elevation===null||elevation<=0)return null;
+   if(elevation===null)return null;
    const crop=agricultureSuitabilityAt(sx,sy,temp,precip,lat);
    if(crop===null)return null;
    const vegetation=vegetationClassAt(sx,sy,temp,precip);
@@ -1220,7 +1222,7 @@ checkStoredGblu();
   function horseSuitabilityAt(sx,sy,temp,precip,lat,mode){
    const gi=(sy*3600+sx)*4;
    if(temp===null||precip===null||!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
-   const elevation=demElevationAt(sx,sy);if(elevation===null||elevation<=0)return null;
+   const elevation=demElevationAt(sx,sy);if(elevation===null)return null;
    const veg=vegetationClass(temp,precip),forage=horseForageScores[veg]??35;
    const t=rangeSuitability(temp,-22,3,16,32),rain=rangeSuitability(precip,80,300,1000,2600);
    const elev=elevation<=2200?100:elevation<3800?100-(elevation-2200)/16:0;
