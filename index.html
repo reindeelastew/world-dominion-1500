@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.8.4 · World in 1500
+  Prototype 0.8.5 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -555,26 +555,15 @@ async function loadTerrain(){
     const centerValue=centerIndex===0?-50000:centerIndex;
     if(centerValue===-50000)continue;
 
-    const sigma=.85,invTwoSigma2=1/(2*sigma*sigma);
-    let red=0,green=0,blue=0,total=0;
-    for(let oy=-1;oy<=1;oy++){
-     const py=Math.max(0,Math.min(srcH-1,y0+oy));
-     const dy=(y0+oy)-fy;
-     for(let ox=-1;ox<=1;ox++){
-      const px=Math.max(0,Math.min(srcW-1,x0+ox));
-      const dx=(x0+ox)-fx;
-      const weight=Math.exp(-(dx*dx+dy*dy)*invTwoSigma2);
-      const classIndex=src[(py*srcW+px)*4];
-      const terrainValue=classIndex===0?-50000:classIndex;
-      if(terrainValue===-50000)continue;
-      const color=terrainPaletteRgb[terrainValue];
-      if(!color)continue;
-      red+=color[0]*weight;
-      green+=color[1]*weight;
-      blue+=color[2]*weight;
-      total+=weight;
-     }
-    }
+    // ぼかしなし：最も近い元セルの地形分類をそのまま表示する。
+    // カテゴリー値を平均・混色せず、元データの境界を維持する。
+    const sampleX=Math.max(0,Math.min(srcW-1,Math.round(fx)));
+    const sampleY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
+    const sampleIndex=src[(sampleY*srcW+sampleX)*4];
+    const color=terrainPaletteRgb[sampleIndex];
+    if(!color)continue;
+    const red=color[0],green=color[1],blue=color[2];
+    const total=1;
     if(total<.25)continue;
     const di=(y*outW+x)*4;
     dst[di]=Math.round(red/total);
