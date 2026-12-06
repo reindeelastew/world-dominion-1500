@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 0.9.0</title>
+<title>WORLD DOMINION 0.9.1</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.9.0 · World in 1500
+  Prototype 0.9.1 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -479,16 +479,31 @@ const balticSeaMask=[
  [18.0,55.4],[17.0,55.0],[16.0,54.7],[15.0,54.5],[14.0,54.3],
  [13.0,54.2],[12.0,54.3],[11.0,54.4],[10.0,54.5]
 ];
-function isInsideBalticSea(lon,lat){
+function isInsidePolygon(points,lon,lat){
  let inside=false;
- for(let i=0,j=balticSeaMask.length-1;i<balticSeaMask.length;j=i++){
-  const [xi,yi]=balticSeaMask[i];
-  const [xj,yj]=balticSeaMask[j];
+ for(let i=0,j=points.length-1;i<points.length;j=i++){
+  const [xi,yi]=points[i];
+  const [xj,yj]=points[j];
   const crosses=((yi>lat)!==(yj>lat)) &&
    (lon<(xj-xi)*(lat-yi)/(yj-yi)+xi);
   if(crosses)inside=!inside;
  }
  return inside;
+}
+function isInsideBalticSea(lon,lat){
+ return isInsidePolygon(balticSeaMask,lon,lat);
+}
+
+// シェラン島（コペンハーゲンを含む）の陸地保護マスク。
+// GBLUが海として分類した島の内部だけ、低地クラスで補完する。
+const zealandLandMask=[
+ [11.00,55.00],[11.12,55.20],[11.25,55.43],[11.34,55.68],
+ [11.52,55.88],[11.82,56.04],[12.18,56.14],[12.52,56.12],
+ [12.73,55.96],[12.82,55.73],[12.69,55.55],[12.48,55.40],
+ [12.25,55.24],[12.04,55.10],[11.75,55.00],[11.40,54.95]
+];
+function isInsideZealand(lon,lat){
+ return isInsidePolygon(zealandLandMask,lon,lat);
 }
 
 function openGbluDB(){
@@ -623,8 +638,10 @@ async function loadTerrain(){
     if(!geo)continue;
     const lon=geo[0],lat=geo[1];
     if(lon < -180 || lon > 180 || lat < -85 || lat > 85)continue;
+    // シェラン島は海域補正より優先し、島の陸地を保護する。
+    const isZealandLand=isInsideZealand(lon,lat);
     // バルト海の補正範囲内は、ラスタの誤った陸地分類を採用せず水域として残す。
-    if(lon>=9 && lon<=30 && lat>=54 && lat<=66 && isInsideBalticSea(lon,lat))continue;
+    if(!isZealandLand && lon>=9 && lon<=30 && lat>=54 && lat<=66 && isInsideBalticSea(lon,lat))continue;
     // 0.025度ラスタから最近傍セルを直接取得する。ぼかし・色混合なし。
     const fx=(lon+180)/360*srcW-.5;
     const fy=(85-lat)/170*srcH-.5;
@@ -635,13 +652,14 @@ async function loadTerrain(){
     const centerY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
     const centerIndex=src[(centerY*srcW+centerX)*4];
     const centerValue=centerIndex===0?-50000:centerIndex;
-    if(centerValue===-50000)continue;
+    if(centerValue===-50000 && !isZealandLand)continue;
 
     // ぼかしなし：最も近い元セルの地形分類をそのまま表示する。
     // カテゴリー値を平均・混色せず、元データの境界を維持する。
     const sampleX=Math.max(0,Math.min(srcW-1,Math.round(fx)));
     const sampleY=Math.max(0,Math.min(srcH-1,Math.round(fy)));
-    const sampleIndex=src[(sampleY*srcW+sampleX)*4];
+    const rawSampleIndex=src[(sampleY*srcW+sampleX)*4];
+    const sampleIndex=isZealandLand && rawSampleIndex===0 ? 1 : rawSampleIndex;
     const color=terrainPaletteRgb[sampleIndex];
     if(!color)continue;
     const red=color[0],green=color[1],blue=color[2];
