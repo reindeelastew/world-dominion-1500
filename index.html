@@ -658,30 +658,33 @@ function setTerrainMode(enabled){
   enabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
 }
 
-document.getElementById("terrainToggle").onclick=async()=>{
+document.getElementById("terrainToggle").onclick=()=>{
  if(terrainEnabled){
   setTerrainMode(false);
   return;
  }
- try{
-  const stored=await getStoredGbluBlob();
-  if(!stored){
-   document.getElementById("status").textContent=
-    "GBLU_game_data.zipを選択してください。読み込み後はこのブラウザに保存されます。";
-   document.getElementById("terrainFile").click();
-   return;
-  }
-  document.getElementById("terrainToggle").disabled=true;
-  document.getElementById("terrainToggle").textContent="⛰ GBLU地形を描画中…";
-  await loadTerrain();
-  setTerrainMode(true);
- }catch(error){
-  console.error("GBLU render failed:",error);
-  document.getElementById("status").textContent="保存済みGBLUの描画段階で失敗：" +(error.message||String(error));
-  document.getElementById("terrainToggle").textContent="⛰ GBLU描画失敗";
- }finally{
-  document.getElementById("terrainToggle").disabled=false;
+ // ファイル選択ダイアログはクリック直後の同期処理内で開く。
+ // IndexedDBを先にawaitすると、ブラウザがダイアログを拒否する場合がある。
+ if(!terrainBlobAvailable){
+  document.getElementById("status").textContent=
+   "GBLU_game_data.zipを選択してください。読み込み後はこのブラウザに保存されます。";
+  document.getElementById("terrainFile").click();
+  return;
  }
+ document.getElementById("terrainToggle").disabled=true;
+ document.getElementById("terrainToggle").textContent="⛰ GBLU地形を描画中…";
+ (async()=>{
+  try{
+   await loadTerrain();
+   setTerrainMode(true);
+  }catch(error){
+   console.error("GBLU render failed:",error);
+   document.getElementById("status").textContent="保存済みGBLUの描画段階で失敗：" +(error.message||String(error));
+   document.getElementById("terrainToggle").textContent="⛰ GBLU描画失敗";
+  }finally{
+   document.getElementById("terrainToggle").disabled=false;
+  }
+ })();
 };
 
 document.getElementById("terrainFile").addEventListener("change",event=>{
