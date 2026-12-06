@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.4</title>
+<title>WORLD DOMINION 1.1.5</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -249,7 +249,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.4 · World in 1500
+  Prototype 1.1.5 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -426,8 +426,8 @@ document.getElementById("toggleRight").onclick=()=>{
 const svg=d3.select("#world");
 const width=1200,height=650;
 
-// メルカトル図法：経度方向の周期が一定になり、東西ループとラスターデータを整合させやすい。
-const projection=d3.geoMercator()
+// 正距円筒図法：極まで有限の高さで表示でき、経度方向の周期も一定。
+const projection=d3.geoEquirectangular()
  .scale(190).translate([width/2,height/2])
  .clipExtent([[0,0],[width,height]]);
 const path=d3.geoPath(projection);
