@@ -242,7 +242,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 0.7.0 · World in 1500
+  Prototype 0.8.0 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -626,7 +626,7 @@ function setTerrainMode(enabled){
  mapboxElement.classList.toggle("terrain-mode",enabled);
  mapGroup.selectAll("path.country")
   .attr("fill","#61757a")
-  .attr("fill-opacity",enabled?0:1)
+  .attr("fill-opacity",(enabled||climateEnabled)?0:1)
   // Natural Earthの国別ポリゴンは陸地の下地としてのみ使用。
   // 現代の国境線は1500年シナリオでは表示しない。
   .attr("stroke","none")
@@ -638,7 +638,9 @@ function setTerrainMode(enabled){
  const button=document.getElementById("terrainToggle");
  button.classList.toggle("active",enabled);
  button.textContent=enabled?"⛰ GBLU地形：ON":"⛰ GBLU地形：OFF";
+ if(climateEnabled)climateGroup.raise();
  document.getElementById("maplabel").textContent=
+  climateEnabled?"世界地図 · 気候レイヤー（1981–2010）":
   enabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
 }
 
