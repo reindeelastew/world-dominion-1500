@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.46</title>
+<title>WORLD DOMINION 1.1.47</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -290,7 +290,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.46 · World in 1500
+  Prototype 1.1.47 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -376,7 +376,7 @@ footer{
  <input id="climateMonthlyFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-controls"><button id="demToggle" type="button">⛰ 標高データを読み込む</button></div>
  <div class="travel-cost-controls"><button id="landTravelCostButton" type="button">🧭 陸上通行コストを計算</button></div>
- <div class="land-travel-cost-note">陸上通行コスト：緑ほど通行しやすく、赤ほど困難（標高・傾斜による試作評価）</div>
+ <div class="land-travel-cost-note">総合通行しやすさ：緑ほど移動しやすく、赤ほど困難（標高・傾斜・地形・気温・降水量・植生）</div>
  <input id="demFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-note">NOAA ETOPO 2022 · 標高・海底地形（0.1°集約）</div>
  <div class="river-controls"><button id="riverToggle" type="button">🌊 大河川：OFF</button><button id="riverNamesToggle" class="active" type="button">🏷 河川名：ON</button></div>
@@ -1830,33 +1830,65 @@ document.getElementById("populationToggle").onclick=async()=>{
  }
  async function calculateLandTravelCost(){
   const button=document.getElementById("landTravelCostButton");
-  button.disabled=true;button.textContent="🧭 通行コストを計算中…";
+  button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
   try{
    await prepareAgricultureInputs();
    const gridW=360,gridH=170,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
-   const sample=(sx,sy)=>{
+   const vegetationPenalty=[60,45,30,5,15,10,5,18,55,35,22,25,18,32,65,50,70,38];
+   const sampleElevation=(sx,sy)=>{
     sx=(sx+3600)%3600;sy=Math.max(0,Math.min(1699,sy));
-    const i=(sy*3600+sx)*4;
-    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[i]===0)return null;
     return demElevationAt(sx,sy);
    };
+   const thermalPenalty=t=>{
+    if(t< -20)return 85;
+    if(t< -10)return 65;
+    if(t<0)return 42;
+    if(t<5)return 20;
+    if(t<=28)return 0;
+    if(t<=34)return (t-28)*5;
+    return Math.min(85,30+(t-34)*9);
+   };
+   const precipitationPenalty=p=>{
+    if(p<100)return 90;
+    if(p<250)return 68-(p-100)*0.18;
+    if(p<500)return 41-(p-250)*0.14;
+    if(p<=2200)return 0;
+    if(p<=3200)return (p-2200)*0.025;
+    return Math.min(65,25+(p-3200)*0.025);
+   };
    for(let gy=0;gy<gridH;gy++){
-    if(gy%8===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+    if(gy%5===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     for(let gx=0;gx<gridW;gx++){
-     const sx=gx*10+5,sy=gy*10+5,e=sample(sx,sy),index=gy*gridW+gx;
-     if(e===null)continue;
-     const west=sample(sx-10,sy),east=sample(sx+10,sy);
-     const north=sample(sx,sy-10),south=sample(sx,sy+10);
+     const sx=gx*10+5,sy=gy*10+5,index=gy*gridW+gx,gi=(sy*3600+sx)*4;
+     if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)continue;
+     const elevation=sampleElevation(sx,sy);
+     if(elevation===null)continue;
+     const tempCode=climateTempPixels[gi]*256+climateTempPixels[gi+1];
+     const rainCode=climatePrecipPixels[gi]*256+climatePrecipPixels[gi+1];
+     if(tempCode===0||rainCode===0)continue;
+     const annualTemp=(tempCode-10000)/10;
+     const annualRain=rainCode-1;
+     const adjustedTemp=annualTemp-elevation*0.006;
+     const vegetation=vegetationClass(adjustedTemp,annualRain);
+     const terrainCode=gbluSuitabilityPixels[gi];
+     const west=sampleElevation(sx-1,sy),east=sampleElevation(sx+1,sy);
+     const north=sampleElevation(sx,sy-1),south=sampleElevation(sx,sy+1);
      let slope=0;
      if(west!==null&&east!==null&&north!==null&&south!==null){
       const lat=85-(sy+.5)/10;
-      const dx=(east-west)/(222640*Math.max(.08,Math.cos(lat*Math.PI/180)));
-      const dy=(south-north)/222640;
+      const dx=(east-west)/(22264*Math.max(.08,Math.cos(lat*Math.PI/180)));
+      const dy=(south-north)/22264;
       slope=Math.atan(Math.sqrt(dx*dx+dy*dy))*180/Math.PI;
      }
-     const elevationPenalty=e<=500?0:e<=1500?(e-500)*0.018:e<=3000?18+(e-1500)*0.035:Math.min(75,70+(e-3000)*0.006);
-     const slopePenalty=slope<=3?0:slope<=15?(slope-3)*2.1:Math.min(75,25.2+(slope-15)*2.7);
-     scores[index]=Math.max(0,Math.min(100,Math.round(100-elevationPenalty-slopePenalty)));
+     const elevationPenalty=elevation<=800?0:elevation<=2000?(elevation-800)*0.018: elevation<=3500?21.6+(elevation-2000)*0.035:Math.min(90,74.1+(elevation-3500)*0.012);
+     const slopePenalty=slope<=4?0:slope<=12?(slope-4)*3:slope<=25?24+(slope-12)*4:Math.min(95,76+(slope-25)*1.2);
+     const terrainPenalty=terrainCode<=5?0:terrainCode<=8?8:terrainCode<=11?18:terrainCode<=14?32:terrainCode<=17?48:terrainCode<=20?68:82;
+     const reliefPenalty=elevationPenalty*.35+slopePenalty*.40+terrainPenalty*.25;
+     const climatePenalty=thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45;
+     const vegetationFriction=vegetationPenalty[vegetation]??30;
+     const wetnessPenalty=annualRain<=2800?0:annualRain<=4000?(annualRain-2800)*.025:Math.min(45,30+(annualRain-4000)*.01);
+     const totalPenalty=reliefPenalty*.40+climatePenalty*.20+vegetationFriction*.30+wetnessPenalty*.10;
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty)));
      valid[index]=1;
     }
    }
@@ -1879,7 +1911,7 @@ document.getElementById("populationToggle").onclick=async()=>{
      const index=gy*gridW+gx;
      if(!valid[index])continue;
      const color=palette(scores[index]),di=(y*outW+x)*4;
-     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=158;
+     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=166;
     }
    }
    ctx.putImageData(image,0,0);
@@ -1888,7 +1920,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    landTravelCostGroup.style("display",null).raise();
    landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
    button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
-   document.getElementById("status").textContent="陸上通行コストを地図投影に合わせて描画しました。";
+   document.getElementById("status").textContent="標高・傾斜・地形起伏・気温・降水量・植生を組み合わせた総合通行しやすさを表示しました。";
   }catch(error){
    console.error("Land travel cost calculation failed:",error);
    button.textContent="🧭 陸上通行コストを計算";
