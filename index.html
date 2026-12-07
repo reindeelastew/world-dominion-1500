@@ -233,7 +233,8 @@ footer{
 .trade-route.trade-sea{stroke:#77c6d5}
 .trade-route.trade-land{stroke:#e3bd71}
 .trade-route.trade-mixed{stroke:#c7a5df}
-.trade-hub{cursor:pointer;pointer-events:all}
+.trade-hub-point{cursor:pointer;pointer-events:all}
+.trade-hub-point:hover{stroke:#fff2c6;stroke-width:2px}
 .trade-hub-dot{stroke-linejoin:round}
 .trade-hub-label{font-size:10px;font-weight:700;fill:#fff0c6;paint-order:stroke;stroke:#172832;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
 .region-area{
@@ -2675,6 +2676,7 @@ function updateScreenMarkers(transform){
  const showCities=["all","cities","settlements","politics"].includes(historyMode);
  const showCultures=["all","cultures"].includes(historyMode);
  const showPolities=historyMode==="politics";
+ const showTrade=historyMode==="trade";
 
  const activeSites=mesopotamianSites.filter(isActive);
 
@@ -2684,6 +2686,12 @@ function updateScreenMarkers(transform){
   :[...otherCities,...activeSites];
 
  const labelData=[];
+ if(showTrade){
+  tradeHubs.forEach(d=>{
+   const point=transform.apply(projection([d.lon,d.lat]));
+   labelData.push({type:"trade-hub",data:d,x:point[0],y:point[1],fontSize:10,offset:12,anchor:"start",priority:0});
+  });
+ }
 
  if(showCities){
   visibleCityData.forEach(d=>{
@@ -2722,6 +2730,25 @@ function updateScreenMarkers(transform){
   });
  }
 
+ if(showTrade){
+  overlayGroup.selectAll("circle.trade-hub-point")
+   .data(tradeHubs,d=>d.id)
+   .join("circle")
+   .attr("class","trade-hub-point")
+   .attr("cx",d=>transform.apply(projection([d.lon,d.lat]))[0])
+   .attr("cy",d=>transform.apply(projection([d.lon,d.lat]))[1])
+   .attr("r",d=>d.kind.includes("海峡")?4.2:3.1)
+   .attr("fill",d=>d.kind.includes("港")||d.kind.includes("海峡")||d.kind.includes("香料")?"#8ed6df":"#f0c879")
+   .attr("stroke","#152630").attr("stroke-width",1.2)
+   .on("click",(event,d)=>{
+    event.stopPropagation();
+    selectObject(d.name+"（交易拠点）","交易都市・拠点",
+     d.info+"\\n\\n拠点種別："+d.kind+"\\n地域："+d.region+
+     "\\n座標："+d.lat.toFixed(2)+"°, "+d.lon.toFixed(2)+"°"+
+     "\\n\\n位置は都市中心部のおおよその座標です。交易上の重要度や港湾機能には年代差があります。",
+     d.region,"medium");
+   });
+ }
  if(showCities){
   overlayGroup.selectAll("circle.city-point")
    .data(visibleCityData)
@@ -2780,8 +2807,6 @@ const zoom=d3.zoom()
   demRenderToken++;
   rootGroup.attr("transform",event.transform);
   updateWorldCopyTransforms(event.transform);
-  historyGroup.selectAll("text.trade-hub-label")
-   .attr("display",event.transform.k>=2.2?null:"none");
   // マーカー再配置はフレーム単位にまとめ、連続入力中のレイアウト負荷を抑える。
   scheduleScreenMarkers(event.transform);
  })
@@ -2892,43 +2917,17 @@ function renderTrade(){
   .join("path")
   .attr("class",d=>"trade-route trade-"+(d.mode||"mixed"))
   .attr("d",d=>line(d.points))
-  .append("title").text(d=>d.name+"（交易路）")
   .on("click",(event,d)=>{
    event.stopPropagation();
-   selectObject(d.name,"交易ネットワーク",d.info+"\\n\\n1500年頃の広域的な交易圏を示す概略経路です。正確な道路・航路や交易量を示すものではありません。",d.region,d.confidence);
+   selectObject(d.name,"交易ネットワーク",
+    d.info+"\\n\\n1500年頃の広域的な交易圏を示す概略経路です。正確な道路・航路や交易量を示すものではありません。",
+    d.region,d.confidence);
   })
-  .select("title").text(d=>d.name+"（交易路）");
-
- const hubs=historyGroup.selectAll("g.trade-hub")
-  .data(tradeHubs,d=>d.id)
-  .join(enter=>{
-   const g=enter.append("g").attr("class","trade-hub");
-   g.append("circle");
-   g.append("text");
-   g.append("title");
-   return g;
+  .each(function(d){
+   d3.select(this).selectAll("title").data([d]).join("title")
+    .text(d=>d.name+"（交易路）");
   });
- hubs.attr("transform",d=>"translate("+projection([d.lon,d.lat])+")")
-  .on("click",(event,d)=>{
-   event.stopPropagation();
-   selectObject(d.name+"（交易拠点）","交易都市・拠点",
-    d.info+"\\n\\n拠点種別："+d.kind+"\\n地域："+d.region+
-    "\\n座標："+d.lat.toFixed(2)+"°, "+d.lon.toFixed(2)+"°"+
-    "\\n\\n位置は都市中心部のおおよその座標です。交易上の重要度や港湾機能には年代差があります。",
-    d.region,"medium");
-  });
- hubs.select("circle")
-  .attr("class","trade-hub-dot")
-  .attr("r",d=>d.kind.includes("海峡")?4.2:3.1)
-  .attr("fill",d=>d.kind.includes("港")||d.kind.includes("海峡")||d.kind.includes("香料")?"#8ed6df":"#f0c879")
-  .attr("stroke","#152630").attr("stroke-width",1.2)
-  .attr("vector-effect","non-scaling-stroke");
- hubs.select("text").attr("class","trade-hub-label")
-  .attr("x",5).attr("y",-5).text(d=>d.name)
-  .attr("display",d3.zoomTransform(svg.node()).k>=2.2?null:"none");
- hubs.select("title").text(d=>d.name+"（"+d.kind+"）");
 }
-
 function renderRegions(){
  historyGroup.selectAll("path.region-area")
   .data(historicalRegions)
