@@ -1835,7 +1835,8 @@ document.getElementById("populationToggle").onclick=async()=>{
    await prepareAgricultureInputs();
    // 元データと同じ0.1度格子（約11km・赤道付近）で計算する。
    const gridW=3600,gridH=1700,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
-   // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。\n   const vegetationPenalty=[60,45,30,5,15,10,5,18,82,62,30,40,35,58,92,50,70,38];
+   // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
+   const vegetationPenalty=[60,45,30,5,15,10,5,18,82,62,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
     sx=(sx+3600)%3600;sy=Math.max(0,Math.min(1699,sy));
     return demElevationAt(sx,sy);
