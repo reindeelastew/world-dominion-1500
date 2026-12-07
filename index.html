@@ -212,6 +212,18 @@ footer{
 .founding-actions{display:flex;justify-content:flex-end;gap:8px;margin-top:18px}
 .founding-actions button.primary{background:#655536;border-color:var(--gold)}
 
+
+/* GAME MODES & PLAYER NATION */
+.game-mode-switch{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin:6px 0}
+.game-mode-switch button{font-size:11px;padding:8px 5px}
+.game-mode-switch button.active{background:#655536;border-color:var(--gold)}
+.game-mode-note{font-size:11px;line-height:1.6;color:var(--muted);margin:5px 0 10px}
+.management-card{background:#10212b;border:1px solid var(--line);border-radius:7px;padding:10px;margin:8px 0}
+.management-card h3{font-size:15px;margin:0 0 8px;color:#f0d8a4}
+.management-card .management-hint{font-size:11px;color:var(--muted);line-height:1.6}
+.management-card button{width:100%;margin-top:9px;background:#655536;border-color:var(--gold)}
+.management-card button:disabled{opacity:.55;cursor:default}
+
 .city-point{cursor:pointer}
 .culture-area{cursor:pointer}
 .trade-route{
@@ -310,6 +322,12 @@ footer{
    気候：<a href="https://www.chelsa-climate.org/datasets/chelsa_climatologies" target="_blank" rel="noopener">CHELSA v2.1 / CC0 1.0</a><br>   標高：<a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO 2022 / CC0</a>
  </div>
 </div>
+ <div class="section">GAME MODE</div>
+ <div class="game-mode-switch">
+  <button type="button" data-game-mode="observer" class="active">🌐 世界観察</button>
+  <button type="button" data-game-mode="nation">👑 国家運営</button>
+ </div>
+ <div id="gameModeNote" class="game-mode-note">世界全体を観察し、任意の国家を選択できます。</div>
  <div class="section">AI NATIONS</div>
  <button class="nav active" id="aiToggle">Ⅱ AI国家の自律行動：ON</button>
  <div id="aiStatus" style="font-size:11px;color:var(--muted);line-height:1.7;margin:5px 0">AI初期化待ち</div>
@@ -379,6 +397,12 @@ footer{
  <div class="section">DETAILS</div>
  <div id="info">地図上の都市・文化圏・地域をクリックすると詳細が表示されます。</div>
 
+ <div class="section">NATION MANAGEMENT</div>
+ <div id="nationManagement" class="management-card">
+  <h3 id="managementNationName">操作国未選択</h3>
+  <div id="managementNationInfo" class="management-hint">政治地図上の国家をクリックして選択してください。</div>
+  <button type="button" id="setPlayerNation" disabled>この国家を操作する</button>
+ </div>
  <div class="section">SYSTEM STATUS</div>
  <div id="status" style="font-size:11px;color:var(--muted)">初期化中</div>
  <div id="populationSimulationStatus" style="font-size:11px;color:#d8c39b;line-height:1.65;margin-top:8px">人口シミュレーション：地理データから初期人口を推定</div>
@@ -2815,6 +2839,8 @@ function polityPolygon(d){
 }
 
 function selectPolity(d){
+ selectedPolity=d;
+ renderNationManagementPanel();
  selectObject(
   d.name,"政治的地域組織",
   d.info+
@@ -2825,6 +2851,76 @@ function selectPolity(d){
   d.region||"世界各地",d.confidence
  );
 }
+
+// ==========================================
+// GAME MODE & PLAYER NATION SELECTION
+// ==========================================
+const GAME_MODE_KEY="world-dominion-game-mode-v1";
+const PLAYER_POLITY_KEY="world-dominion-player-polity-v1";
+let gameMode=localStorage.getItem(GAME_MODE_KEY)==="nation"?"nation":"observer";
+let playerNationId=localStorage.getItem(PLAYER_POLITY_KEY)||"";
+let selectedPolity=null;
+
+function getPolityById(id){
+ return [...worldPolities1500,...historicalPolities].find(d=>d.id===id)||null;
+}
+function updateGameModeUI(){
+ document.querySelectorAll("[data-game-mode]").forEach(button=>{
+  button.classList.toggle("active",button.dataset.gameMode===gameMode);
+ });
+ const note=document.getElementById("gameModeNote");
+ note.textContent=gameMode==="nation"
+  ?"選択した一国家を操作します。他国はAIが運営します。"
+  :"世界全体を観察します。国家を選ぶと詳細を確認できます。";
+ const modeLabel=gameMode==="nation"?"国家運営モード":"世界観察モード";
+ document.getElementById("maplabel").textContent="世界地図 · "+yearLabel()+" · "+modeLabel;
+ renderNationManagementPanel();
+}
+function renderNationManagementPanel(){
+ const title=document.getElementById("managementNationName");
+ const info=document.getElementById("managementNationInfo");
+ const button=document.getElementById("setPlayerNation");
+ if(!title||!info||!button)return;
+ const active=playerNationId?getPolityById(playerNationId):null;
+ if(selectedPolity){
+  title.textContent=selectedPolity.name;
+  const area=selectedPolity.sourceAreaSqKM
+   ?"\nデータ上の面積：約"+Math.round(selectedPolity.sourceAreaSqKM).toLocaleString("ja-JP")+" km²":"";
+  info.textContent="選択中の国家・政治組織"+area+
+   "\n人口・財政・食料の詳細は、人口データと国家経済システムの導入後に表示します。";
+  button.disabled=false;
+  button.textContent=playerNationId===selectedPolity.id?"現在の操作国":"この国家を操作する";
+ }else if(active){
+  title.textContent=active.name;
+  info.textContent="現在の操作国です。地図上の別の国家をクリックすると、操作国を変更できます。";
+  button.disabled=true;
+  button.textContent="現在の操作国";
+ }else{
+  title.textContent="操作国未選択";
+  info.textContent=gameMode==="nation"
+   ?"政治地図上の国家をクリックし、「この国家を操作する」を選んでください。"
+   :"政治地図上の国家をクリックすると、ここに詳細が表示されます。";
+  button.disabled=true;
+  button.textContent="この国家を操作する";
+ }
+}
+document.querySelectorAll("[data-game-mode]").forEach(button=>{
+ button.addEventListener("click",()=>{
+  gameMode=button.dataset.gameMode;
+  localStorage.setItem(GAME_MODE_KEY,gameMode);
+  updateGameModeUI();
+ });
+});
+document.getElementById("setPlayerNation").addEventListener("click",()=>{
+ if(!selectedPolity)return;
+ playerNationId=selectedPolity.id;
+ localStorage.setItem(PLAYER_POLITY_KEY,playerNationId);
+ gameMode="nation";
+ localStorage.setItem(GAME_MODE_KEY,gameMode);
+ updateGameModeUI();
+ selectPolity(selectedPolity);
+ document.getElementById("status").textContent="操作国を「"+selectedPolity.name+"」に設定しました。";
+});
 
 function renderPolities(){
  const activePolities=[
@@ -3305,6 +3401,7 @@ function advanceYear(){
   if(populationEnabled)renderPopulationRaster().catch(error=>console.error("Population simulation render failed:",error));
  }
  updateYear();renderHistory();
+ updateGameModeUI();
 }
 
 document.getElementById("next").onclick=advanceYear;
@@ -3324,6 +3421,8 @@ document.getElementById("pause").onclick=()=>{
 document.getElementById("speed").onchange=startTimer;
 
 // ==========================================
+updateGameModeUI();
+
 // 18. START
 // ==========================================
 updateSidebar();
