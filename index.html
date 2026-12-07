@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.45</title>
+<title>WORLD DOMINION 1.1.46</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -290,7 +290,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.45 · World in 1500
+  Prototype 1.1.46 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1462,7 +1462,7 @@ checkStoredGblu();
    .attr("stroke-width",enabled ? 0.85 : 0.65);
   const button=document.getElementById("climateToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"☀ 気候レイヤー：ON":"☀ 気候レイヤー：OFF";
-  if(enabled){climateGroup.raise();if(riversEnabled)riverGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode==="carrying_capacity"?"世界地図 · 人口扶養力（自然条件）":climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":climateMode.startsWith("horse")?"世界地図 · "+(climateMode==="horse_husbandry"?"馬の飼育適性":"騎馬適性"):"世界地図 · 気候レイヤー（1981–2010）";}
+  if(enabled){climateGroup.raise();if(riversEnabled)riverGroup.raise();climateBoundaryGroup.raise();historyGroup.raise();if(landTravelCostReady)landTravelCostGroup.raise();updateClimateLegend();document.getElementById("maplabel").textContent=climateMode==="carrying_capacity"?"世界地図 · 人口扶養力（自然条件）":climateMode.startsWith("agriculture")?"世界地図 · "+(cropProfiles[climateMode]?.name||"農業")+"適性":climateMode.startsWith("horse")?"世界地図 · "+(climateMode==="horse_husbandry"?"馬の飼育適性":"騎馬適性"):"世界地図 · 気候レイヤー（1981–2010）";}
   else document.getElementById("maplabel").textContent=terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importClimateZip(file){
@@ -1707,7 +1707,7 @@ function setPopulationMode(enabled){
  if(enabled){
   // 人口レイヤーを主役にし、国家の塗りを消して境界線だけを残す。
   polityPaths.attr("fill-opacity",0).attr("stroke","#e8edf0").attr("stroke-opacity",0.82).attr("stroke-width",0.75);
-  populationGroup.raise();historyGroup.raise();
+  populationGroup.raise();historyGroup.raise();if(landTravelCostReady)landTravelCostGroup.raise();
  }else{
   polityPaths.filter(":not(.player-nation)").attr("fill-opacity",0.82).attr("stroke","#172832").attr("stroke-opacity",0.72).attr("stroke-width",0.65);
   polityPaths.filter(".player-nation").attr("stroke","#172832").attr("stroke-opacity",0.72).attr("stroke-width",0.65);
@@ -1952,7 +1952,7 @@ document.getElementById("populationToggle").onclick=async()=>{
   historyGroup.selectAll("path.polity-core:not(.player-nation)").attr("fill-opacity",(enabled||terrainEnabled||climateEnabled)?0:.82);
   const button=document.getElementById("demToggle");button.classList.toggle("active",enabled);
   button.textContent=enabled?"⛰ 標高レイヤー：ON":"⛰ 標高レイヤー：OFF";
-  if(enabled){demGroup.raise();if(riversEnabled)riverGroup.raise();historyGroup.raise();updateDemLegend();document.getElementById("maplabel").textContent="世界地図 · 標高・海底地形";}
+  if(enabled){demGroup.raise();if(riversEnabled)riverGroup.raise();historyGroup.raise();if(landTravelCostReady)landTravelCostGroup.raise();updateDemLegend();document.getElementById("maplabel").textContent="世界地図 · 標高・海底地形";}
   else document.getElementById("maplabel").textContent=climateEnabled?"世界地図 · 気候レイヤー（1981–2010）":terrainEnabled?"世界地図 · GBLU地形分類":"世界地図 · 1500年政治地図";
  }
  async function importDemZip(file){
