@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.44</title>
+<title>WORLD DOMINION 1.1.45</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -118,6 +118,11 @@ button:hover,button.active{
 .climate-controls button.active{background:#315e70;border-color:#8cc7d8}
 .climate-controls select{font-size:11px;padding:8px;max-width:132px;background:#182936ed}
 .dem-controls{position:absolute;left:12px;top:228px;z-index:12;display:flex;gap:5px;align-items:center}
+.travel-cost-controls{position:absolute;left:12px;top:270px;z-index:12;display:flex;gap:5px;align-items:center}
+.travel-cost-controls button{font-size:11px;padding:8px 10px;background:#182936ed;border-color:#71818a;box-shadow:0 2px 8px #0005}
+.travel-cost-controls button.active{background:#536b4d;border-color:#a9c99a}
+.land-travel-cost-note{position:absolute;left:12px;top:312px;z-index:11;background:#142b38e8;border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:10px;color:#d4e3d0;pointer-events:none;display:none;max-width:280px}
+#mapbox.land-travel-cost-mode .land-travel-cost-note{display:block}
 .dem-controls button{font-size:11px;padding:8px 10px;background:#182936ed;border-color:#71818a;box-shadow:0 2px 8px #0005}
 .dem-controls button.active{background:#536b4d;border-color:#a9c99a}
 .dem-note{position:absolute;left:12px;top:270px;z-index:11;background:#142b38e8;border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:10px;color:#d4e3d0;pointer-events:none;display:none;max-width:280px}
@@ -285,7 +290,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.44 · World in 1500
+  Prototype 1.1.45 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -370,8 +375,8 @@ footer{
  <input id="climateFile" type="file" accept=".zip,application/zip" hidden>
  <input id="climateMonthlyFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-controls"><button id="demToggle" type="button">⛰ 標高データを読み込む</button></div>
- <div class="dem-controls"><button id="landTravelCostButton" type="button">🧭 陸上通行コストを計算</button></div>
- <div class="dem-note">陸上通行コスト：標高・傾斜を使った試作評価（低いほど移動しやすい）</div>
+ <div class="travel-cost-controls"><button id="landTravelCostButton" type="button">🧭 陸上通行コストを計算</button></div>
+ <div class="land-travel-cost-note">陸上通行コスト：緑ほど通行しやすく、赤ほど困難（標高・傾斜による試作評価）</div>
  <input id="demFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-note">NOAA ETOPO 2022 · 標高・海底地形（0.1°集約）</div>
  <div class="river-controls"><button id="riverToggle" type="button">🌊 大河川：OFF</button><button id="riverNamesToggle" class="active" type="button">🏷 河川名：ON</button></div>
@@ -514,6 +519,8 @@ const climateBoundaryGroup=rootGroup.append("g").attr("class","climate-boundarie
  .style("display","none").attr("pointer-events","none");
 const populationGroup=rootGroup.append("g").attr("class","population-layer").style("display","none");
 const historyGroup=rootGroup.append("g").attr("class","history-layer");
+// 解析レイヤーは政治・交易などの履歴レイヤーより上に重ねる。
+const landTravelCostGroup=rootGroup.append("g").attr("class","land-travel-cost-layer").style("display","none").attr("pointer-events","none");
 const overlayGroup=svg.append("g").attr("class","screen-overlay");
 
 // 東西方向のワールドラップ。地図本体を左右に複製し、端を越えても地図が続くようにする。
@@ -584,9 +591,6 @@ const climateGroup=mapGroup.append("g")
  .style("display","none");
 const demGroup=mapGroup.append("g")
  .attr("class","dem-layer")
- .style("display","none");
-const landTravelCostGroup=mapGroup.append("g")
- .attr("class","land-travel-cost-layer")
  .style("display","none");
 let landTravelCostReady=false;
 const riverGroup=mapGroup.append("g")
@@ -1828,11 +1832,8 @@ document.getElementById("populationToggle").onclick=async()=>{
   const button=document.getElementById("landTravelCostButton");
   button.disabled=true;button.textContent="🧭 通行コストを計算中…";
   try{
-   // 既存の解析用ローダーを利用し、DEM・GBLUの保存済みデータを読み込む。
    await prepareAgricultureInputs();
-   const gridW=360,gridH=170,canvas=document.createElement("canvas");
-   canvas.width=gridW;canvas.height=gridH;
-   const ctx=canvas.getContext("2d"),image=ctx.createImageData(gridW,gridH),dst=image.data;
+   const gridW=360,gridH=170,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
    const sample=(sx,sy)=>{
     sx=(sx+3600)%3600;sy=Math.max(0,Math.min(1699,sy));
     const i=(sy*3600+sx)*4;
@@ -1842,9 +1843,8 @@ document.getElementById("populationToggle").onclick=async()=>{
    for(let gy=0;gy<gridH;gy++){
     if(gy%8===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     for(let gx=0;gx<gridW;gx++){
-     const sx=gx*10+5,sy=gy*10+5,e=sample(sx,sy);
-     const di=(gy*gridW+gx)*4;
-     if(e===null){dst[di+3]=0;continue;}
+     const sx=gx*10+5,sy=gy*10+5,e=sample(sx,sy),index=gy*gridW+gx;
+     if(e===null)continue;
      const west=sample(sx-10,sy),east=sample(sx+10,sy);
      const north=sample(sx,sy-10),south=sample(sx,sy+10);
      let slope=0;
@@ -1854,28 +1854,41 @@ document.getElementById("populationToggle").onclick=async()=>{
       const dy=(south-north)/222640;
       slope=Math.atan(Math.sqrt(dx*dx+dy*dy))*180/Math.PI;
      }
-     // 0=通行困難、100=比較的容易。標高と傾斜だけを使う初期モデル。
      const elevationPenalty=e<=500?0:e<=1500?(e-500)*0.018:e<=3000?18+(e-1500)*0.035:Math.min(75,70+(e-3000)*0.006);
      const slopePenalty=slope<=3?0:slope<=15?(slope-3)*2.1:Math.min(75,25.2+(slope-15)*2.7);
-     const score=Math.max(0,Math.min(100,Math.round(100-elevationPenalty-slopePenalty)));
-     let color;
-     if(score>=80)color=[53,153,104];
-     else if(score>=60)color=[151,177,91];
-     else if(score>=40)color=[214,180,87];
-     else if(score>=20)color=[205,119,72];
-     else color=[157,73,69];
-     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=175;
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-elevationPenalty-slopePenalty)));
+     valid[index]=1;
+    }
+   }
+   // DEM/気候レイヤーと同じ逆投影方式で、各画面ピクセルを元の経緯度へ戻す。
+   const qualityScale=renderQualityScale();
+   const outW=Math.max(1,Math.floor(width*qualityScale));
+   const outH=Math.max(1,Math.floor(height*qualityScale));
+   const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
+   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
+   const palette=score=>score>=80?[53,153,104]:score>=60?[151,177,91]:score>=40?[214,180,87]:score>=20?[205,119,72]:[157,73,69];
+   for(let y=0;y<outH;y++){
+    if(y%8===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+    for(let x=0;x<outW;x++){
+     const geo=projection.invert([(x+.5)/qualityScale,(y+.5)/qualityScale]);
+     if(!geo)continue;
+     const lon=geo[0],lat=geo[1];
+     if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
+     const gx=Math.min(gridW-1,Math.max(0,Math.floor(lon+180)));
+     const gy=Math.min(gridH-1,Math.max(0,Math.floor(85-lat)));
+     const index=gy*gridW+gx;
+     if(!valid[index])continue;
+     const color=palette(scores[index]),di=(y*outW+x)*4;
+     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=158;
     }
    }
    ctx.putImageData(image,0,0);
    landTravelCostGroup.selectAll("*").remove();
-   landTravelCostGroup.append("image").attr("x",0).attr("y",0)
-    .attr("width",width).attr("height",height).attr("preserveAspectRatio","none")
-    .attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
-   landTravelCostGroup.style("display",null);
-   landTravelCostReady=true;
-   button.textContent="🧭 陸上通行コスト：ON";
-   document.getElementById("status").textContent="陸上通行コストを計算しました。緑は比較的通行しやすく、赤は通行困難です。";
+   landTravelCostGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
+   landTravelCostGroup.style("display",null).raise();
+   landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
+   button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
+   document.getElementById("status").textContent="陸上通行コストを地図投影に合わせて描画しました。";
   }catch(error){
    console.error("Land travel cost calculation failed:",error);
    button.textContent="🧭 陸上通行コストを計算";
@@ -1886,6 +1899,8 @@ document.getElementById("populationToggle").onclick=async()=>{
   if(landTravelCostReady){
    const visible=landTravelCostGroup.style("display")!=="none";
    landTravelCostGroup.style("display",visible?"none":null);
+   mapboxElement.classList.toggle("land-travel-cost-mode",!visible);
+   document.getElementById("landTravelCostButton").classList.toggle("active",!visible);
    document.getElementById("landTravelCostButton").textContent=visible?"🧭 陸上通行コスト：OFF":"🧭 陸上通行コスト：ON";
    return;
   }
