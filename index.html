@@ -1845,6 +1845,8 @@ document.getElementById("populationToggle").onclick=async()=>{
   button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
   try{
    await prepareAgricultureInputs();
+   await checkStoredWetland();
+   if(wetlandBlobAvailable)await loadWetland();
    // 元データと同じ0.1度格子（約11km・赤道付近）で計算する。
    const gridW=3600,gridH=1700,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
    // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
