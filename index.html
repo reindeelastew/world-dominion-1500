@@ -290,7 +290,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.50 · World in 1500
+  Prototype 1.1.51 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1835,7 +1835,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    await prepareAgricultureInputs();
    // 元データと同じ0.1度格子（約11km・赤道付近）で計算する。
    const gridW=3600,gridH=1700,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
-   const vegetationPenalty=[60,45,30,5,15,10,5,18,55,35,22,25,18,32,65,50,70,38];
+   // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。\n   const vegetationPenalty=[60,45,30,5,15,10,5,18,82,62,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
     sx=(sx+3600)%3600;sy=Math.max(0,Math.min(1699,sy));
     return demElevationAt(sx,sy);
@@ -1850,12 +1850,17 @@ document.getElementById("populationToggle").onclick=async()=>{
     return Math.min(85,30+(t-34)*9);
    };
    const precipitationPenalty=p=>{
-    if(p<100)return 90;
-    if(p<250)return 68-(p-100)*0.18;
-    if(p<500)return 41-(p-250)*0.14;
-    if(p<=2200)return 0;
-    if(p<=3200)return (p-2200)*0.025;
-    return Math.min(65,25+(p-3200)*0.025);
+    // 年降水量が極端に少ない地域は水場間隔・補給制約が大きい。
+    if(p<75)return 100;
+    if(p<150)return 92;
+    if(p<250)return 82;
+    if(p<400)return 68;
+    if(p<600)return 48;
+    if(p<900)return 28;
+    if(p<=1800)return 8;
+    if(p<=2500)return 18+(p-1800)*0.035;
+    if(p<=3500)return 42+(p-2500)*0.035;
+    return Math.min(90,77+(p-3500)*0.025);
    };
    for(let gy=0;gy<gridH;gy++){
     if(gy%2===0)await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -1888,8 +1893,8 @@ document.getElementById("populationToggle").onclick=async()=>{
      const reliefPenalty=elevationPenalty*.55+slopePenalty*.30+terrainPenalty*.15;
      const climatePenalty=thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45;
      const vegetationFriction=vegetationPenalty[vegetation]??30;
-     const wetnessPenalty=annualRain<=2800?0:annualRain<=4000?(annualRain-2800)*.025:Math.min(45,30+(annualRain-4000)*.01);
-     const totalPenalty=reliefPenalty*.60+climatePenalty*.15+vegetationFriction*.20+wetnessPenalty*.05;
+     const wetnessPenalty=annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015);
+     const totalPenalty=reliefPenalty*.45+climatePenalty*.25+vegetationFriction*.25+wetnessPenalty*.05;
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty)));
      valid[index]=1;
     }
