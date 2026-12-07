@@ -1899,9 +1899,11 @@ document.getElementById("populationToggle").onclick=async()=>{
    const outH=Math.max(1,Math.floor(height*qualityScale));
    const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
    const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
-   // 色は段階的に切り替えず、通行しやすさに応じて連続的に補間する。
-   const stops=[[0,157,73,69],[20,205,119,72],[40,214,180,87],[60,151,177,91],[80,53,153,104],[100,31,112,91]];
-   const colorFor=score=>{
+   // コントラストを強めた高彩度パレット。赤=通行困難、緑=通行容易。
+   // 中央付近の差を広げ、似た緑色に埋もれないようにする。
+   const stops=[[0,128,0,38],[12,190,18,45],[25,232,72,42],[38,247,145,55],[50,255,218,92],[62,174,220,75],[75,75,180,75],[88,0,132,75],[100,0,82,55]];
+   const colorFor=rawScore=>{
+    const score=Math.max(0,Math.min(100,50+(rawScore-50)*1.45));
     let k=0;while(k<stops.length-2&&score>stops[k+1][0])k++;
     const a=stops[k],b=stops[k+1],t=Math.max(0,Math.min(1,(score-a[0])/(b[0]-a[0])));
     return [Math.round(a[1]+(b[1]-a[1])*t),Math.round(a[2]+(b[2]-a[2])*t),Math.round(a[3]+(b[3]-a[3])*t)];
