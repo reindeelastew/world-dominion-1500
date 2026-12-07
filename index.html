@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.30</title>
+<title>WORLD DOMINION 1.1.31</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.30 · World in 1500
+  Prototype 1.1.31 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -307,7 +307,7 @@ footer{
   政治境界：世界規模データ<br>参照スナップショット：1502年<br>
    出典：<a href="https://github.com/ucmerced-giscenter/cliopatria" target="_blank" rel="noopener">Cliopatria v1.2 / CC BY 4.0</a><br>
    河川：<a href="https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-rivers-lake-centerlines/" target="_blank" rel="noopener">Natural Earth Rivers</a><br>
-   気候：<a href="https://www.chelsa-climate.org/datasets/chelsa_climatologies" target="_blank" rel="noopener">CHELSA v2.1 / CC0 1.0</a><br>   標高：<a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO 2022 / CC0</a><br>人口：<a href="https://github.com/rutgerhofste/hyde/blob/master/readme_release_HYDE3.2.1.txt" target="_blank" rel="noopener">HYDE 3.2.1 / CC BY 3.0</a>
+   気候：<a href="https://www.chelsa-climate.org/datasets/chelsa_climatologies" target="_blank" rel="noopener">CHELSA v2.1 / CC0 1.0</a><br>   標高：<a href="https://www.ncei.noaa.gov/products/etopo-global-relief-model" target="_blank" rel="noopener">NOAA ETOPO 2022 / CC0</a>
  </div>
 </div>
  <div class="section">AI NATIONS</div>
@@ -346,9 +346,8 @@ footer{
  <div class="dem-note">NOAA ETOPO 2022 · 標高・海底地形（0.1°集約）</div>
  <div class="river-controls"><button id="riverToggle" type="button">🌊 大河川：OFF</button><button id="riverNamesToggle" class="active" type="button">🏷 河川名：ON</button></div>
  <div class="river-note">Natural Earth 5.0.0 · 主要河川と湖内の河道中心線</div>
- <div class="population-controls"><button id="populationToggle" type="button">👥 1500年人口データを読み込む</button></div>
- <input id="populationFile" type="file" accept=".zip,application/zip" hidden>
- <div class="population-note">HYDE 3.2.1 · 1500年推定人口（5分角・約9km）</div>
+ <div class="population-controls"><button id="populationToggle" type="button">👥 自然条件から人口を推定</button></div>
+ <div class="population-note">CHELSA気候・ETOPO標高・GBLU地形・河川から推定（0.5°格子）</div>
  <div class="climate-note">CHELSA v2.1 · 1981–2010年平均（現代気候の基準値）</div>
  <div class="climate-legend" id="climateLegend">
   <b id="climateLegendTitle">年平均気温</b>
@@ -380,7 +379,7 @@ footer{
 
  <div class="section">SYSTEM STATUS</div>
  <div id="status" style="font-size:11px;color:var(--muted)">初期化中</div>
- <div id="populationSimulationStatus" style="font-size:11px;color:#d8c39b;line-height:1.65;margin-top:8px">人口シミュレーション：HYDE 1500年人口データ待ち</div>
+ <div id="populationSimulationStatus" style="font-size:11px;color:#d8c39b;line-height:1.65;margin-top:8px">人口シミュレーション：地理データから初期人口を推定</div>
 </aside>
 
 <button class="sidebar-toggle" id="toggleLeft"
@@ -560,10 +559,6 @@ let riverRenderToken=0;
 let climateEnabled=false;
 let climateReady=false;
 let populationEnabled=false;
-let populationReady=false;
-let populationBlobAvailable=false;
-let populationValues=null;
-let populationMeta=null;
 let populationRenderToken=0;
 let populationSimulationValues=null;
 let populationCapacityValues=null;
@@ -600,8 +595,6 @@ const CLIMATE_TEMP_KEY="climate-temp-png";
 const CLIMATE_PRECIP_KEY="climate-precip-png";
 const DEM_ELEVATION_KEY="dem-elevation-png";
 const DEM_META_KEY="dem-meta";
-const HYDE_POPULATION_KEY="hyde-population-1500-f32";
-const HYDE_POPULATION_META_KEY="hyde-population-1500-meta";
 let terrainBlobAvailable=false;
 
 // GBLU v1.1 のコード順（1–24）。index 21 / code 251 は
@@ -1443,290 +1436,121 @@ checkStoredGblu();
 
 
 // ==========================================
-// POPULATION: HYDE 3.2.1 / 1500 CE
-// Counts are inhabitants per 5-arc-minute grid cell.
+// POPULATION: ENVIRONMENT-BASED ESTIMATE / 1500 CE
+// 初期人口は気候・標高・地形・河川から推定。外部人口統計には依存しない。
 // ==========================================
-async function checkStoredPopulation(){
+const ESTIMATED_WORLD_POPULATION_1500=450000000; // 初期総量の暫定較正値
+async function initializePopulationSimulation(){
+ if(populationSimulationValues)return true;
+ const button=document.getElementById("populationToggle");button.disabled=true;
  try{
-  const [blob,meta]=await Promise.all([
-   getClimateBlob(HYDE_POPULATION_KEY),
-   getClimateBlob(HYDE_POPULATION_META_KEY)
-  ]);
-  populationBlobAvailable=!!blob&&!!meta&&meta.format==="HYDE3.2.1-popc"&&
-   meta.width===4320&&meta.height===2160&&meta.year===1500;
-  document.getElementById("populationToggle").textContent=
-   populationBlobAvailable?"👥 1500年人口：OFF":"👥 1500年人口データを読み込む";
- }catch(error){console.warn("HYDE population storage check:",error);}
-}
-async function parseHydePopulationAscii(text){
- const expectedWidth=4320,expectedHeight=2160,expectedCount=expectedWidth*expectedHeight;
- const header={},lines=[];
- let cursor=0;
- for(let i=0;i<6;i++){
-  const end=text.indexOf("\n",cursor);
-  if(end<0)throw new Error("HYDE ASCIIヘッダーが途中で終わっています");
-  lines.push(text.slice(cursor,end).replace(/\r$/,"").trim());
-  cursor=end+1;
- }
- for(const line of lines){
-  const parts=line.split(/\s+/);
-  if(parts.length>=2)header[parts[0].toLowerCase()]=Number(parts[1]);
- }
- if(header.ncols!==expectedWidth||header.nrows!==expectedHeight||
-    header.xllcorner!==-180||header.yllcorner!==-90||
-    Math.abs(header.cellsize-0.0833333)>0.000001||header.nodata_value!==-9999){
-  throw new Error("HYDE人口データの座標系・解像度が想定と違います（4320×2160・5分角が必要）");
- }
- const values=new Float32Array(expectedCount);
- const numberPattern=/-?(?:(?:\d+\.?\d*)|(?:\.\d+))(?:[eE][-+]?\d+)?/g;
- numberPattern.lastIndex=cursor;
- let count=0,total=0;
- while(count<expectedCount){
-  const match=numberPattern.exec(text);
-  if(!match)break;
-  const value=Number(match[0]);
-  const safe=Number.isFinite(value)&&value>0?value:0;
-  values[count++]=safe;
-  total+=safe;
-  if(count%500000===0){
-   document.getElementById("status").textContent=
-    "HYDE人口データを解析中… "+Math.round(count/expectedCount*100)+"%";
-   await new Promise(resolve=>requestAnimationFrame(resolve));
+  document.getElementById("status").textContent="人口推定用の気候・標高・地形データを準備中…";
+  await prepareAgricultureInputs();
+  document.getElementById("status").textContent="河川の灌漑可能圏を準備中…";
+  try{await prepareRiverIrrigationRaster();}catch(error){console.warn("River correction unavailable; estimating without river bonus:",error);}
+  const cellCount=720*360,capacities=new Float64Array(cellCount),weights=new Float64Array(cellCount);
+  let weightTotal=0,validCells=0;
+  for(let sy=0;sy<360;sy++){
+   if(sy%6===0){document.getElementById("status").textContent="1500年初期人口を推定中… "+Math.round(sy/360*100)+"%";await new Promise(resolve=>requestAnimationFrame(resolve));}
+   const lat=89.75-sy*.5;if(lat>85||lat< -85)continue;
+   const climateY=Math.min(1699,Math.max(0,Math.floor((85-lat)*10)));
+   const area=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
+   for(let sx=0;sx<720;sx++){
+    const lon=-179.75+sx*.5,climateX=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
+    const rasterIndex=(climateY*3600+climateX)*4;
+    const temp=climateTemperatureAt(rasterIndex),precip=climatePrecipitationAt(rasterIndex);
+    const score=carryingCapacityAt(climateX,climateY,temp,precip,lat);
+    if(score===null||score<=0)continue;
+    const suitability=score/100,i=sy*720+sx;
+    capacities[i]=area*Math.pow(suitability,1.5)*100;
+    const weight=area*Math.pow(suitability,2);weights[i]=weight;weightTotal+=weight;validCells++;
+   }
   }
- }
- if(count!==expectedCount)throw new Error("人口セル数が一致しません："+count+" / "+expectedCount);
- return {values,total};
-}
-async function loadPopulation(){
- if(populationReady)return true;
- const [blob,meta]=await Promise.all([
-  getClimateBlob(HYDE_POPULATION_KEY),
-  getClimateBlob(HYDE_POPULATION_META_KEY)
- ]);
- if(!blob||!meta||meta.format!=="HYDE3.2.1-popc"||meta.width!==4320||meta.height!==2160||meta.year!==1500)
-  throw new Error("保存済みHYDE人口データが見つかりません。1500AD_pop.zipを読み込んでください");
- const buffer=await blob.arrayBuffer();
- if(buffer.byteLength!==4320*2160*4)throw new Error("保存済み人口データのサイズが不正です");
- populationValues=new Float32Array(buffer);
- populationMeta=meta;
- populationReady=true;
- initializePopulationSimulation();
- return true;
-}
-// 1500年のHYDE人口を0.5度格子へ集約し、軽量な人口シミュレーション用状態を作る。
-// 表示用の5分角データは保持し、時間発展には720×360の0.5度集約格子を使う。
-function initializePopulationSimulation(){
- if(!populationValues)return false;
- const coarse=new Float64Array(720*360);
- for(let sy=0;sy<2160;sy++){
-  const row=Math.floor(sy/6)*720;
-  const sourceRow=sy*4320;
-  for(let sx=0;sx<4320;sx++){
-   const value=populationValues[sourceRow+sx];
-   if(value>0)coarse[row+Math.floor(sx/6)]+=value;
-  }
- }
- populationSimulationValues=coarse;
- populationCapacityValues=new Float64Array(coarse.length);
- let total=0;
- for(let i=0;i<coarse.length;i++){
-  const value=coarse[i];
-  populationCapacityValues[i]=value>0?value*3:0;
-  total+=value;
- }
- populationSimulationBaseTotal=total;
- populationSimulationTotal=total;
- populationSimulationBirths=0;
- populationSimulationDeaths=0;
- populationSimulationLastYear=1500;
- populationSimulationHasAdvanced=false;
- for(let y=1510;y<=year;y+=10)advancePopulationDecade(y);
- if(populationSimulationLastYear<year)advancePopulationDecade(year);
- populationSimulationLastYear=year;
- updatePopulationSimulationStatus();
- return true;
+  if(!(weightTotal>0)||!validCells)throw new Error("有効な陸地セルを計算できません。気候・標高・GBLUデータを確認してください。");
+  const populations=new Float64Array(cellCount);let total=0;
+  for(let i=0;i<cellCount;i++){if(weights[i]<=0)continue;const population=ESTIMATED_WORLD_POPULATION_1500*weights[i]/weightTotal;populations[i]=population;total+=population;}
+  populationSimulationValues=populations;populationCapacityValues=capacities;
+  populationSimulationBaseTotal=total;populationSimulationTotal=total;
+  populationSimulationBirths=0;populationSimulationDeaths=0;
+  populationSimulationLastYear=1500;populationSimulationHasAdvanced=false;
+  for(let y=1510;y<=year;y+=10)advancePopulationDecade(y);
+  if(populationSimulationLastYear<year)advancePopulationDecade(year);
+  populationSimulationLastYear=year;updatePopulationSimulationStatus();
+  await renderPopulationRaster();setPopulationMode(true);
+  document.getElementById("status").textContent="自然条件から1500年の初期人口を推定しました（全球約"+Math.round(total/1000000)+"百万人・暫定較正）";
+  return true;
+ }finally{button.disabled=false;button.textContent=populationEnabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";}
 }
 function advancePopulationDecade(targetYear){
  if(!populationSimulationValues||!populationCapacityValues)return false;
- const years=Math.min(10,Math.max(0,targetYear-populationSimulationLastYear));
- const periodScale=years/10;
+ const years=Math.min(10,Math.max(0,targetYear-populationSimulationLastYear)),periodScale=years/10;
  let total=0,births=0,deaths=0;
  for(let i=0;i<populationSimulationValues.length;i++){
-  const current=populationSimulationValues[i];
-  const capacity=populationCapacityValues[i];
+  const current=populationSimulationValues[i],capacity=populationCapacityValues[i];
   if(!(current>0)||!(capacity>0)){total+=current;continue;}
-  const pressure=Math.min(1,current/capacity);
-  // 10年間の出生4.5%、死亡3.3%＋扶養力への圧力分。
-  // 差し引きの自然増加率は、扶養力に近づくほど小さくなる。
-  const born=current*.045*periodScale;
-  const died=current*(.033+.012*pressure)*periodScale;
-  const next=Math.max(0,current+born-died);
-  populationSimulationValues[i]=next;
-  births+=born;
-  deaths+=died;
-  total+=next;
+  const pressure=Math.min(1,current/capacity),born=current*.045*periodScale,died=current*(.033+.012*pressure)*periodScale;
+  const next=Math.max(0,current+born-died);populationSimulationValues[i]=next;births+=born;deaths+=died;total+=next;
  }
- populationSimulationHasAdvanced=true;
- populationSimulationBirths=births;
- populationSimulationDeaths=deaths;
- populationSimulationTotal=total;
- populationSimulationLastYear=targetYear;
- updatePopulationSimulationStatus();
+ populationSimulationHasAdvanced=true;populationSimulationBirths=births;populationSimulationDeaths=deaths;
+ populationSimulationTotal=total;populationSimulationLastYear=targetYear;updatePopulationSimulationStatus();
 }
 function updatePopulationSimulationStatus(){
- const el=document.getElementById("populationSimulationStatus");
- if(!el)return;
- if(!populationSimulationValues){
-  el.textContent="人口シミュレーション：HYDE 1500年人口データ待ち";
-  return;
- }
- const fmt=value=>Math.round(value).toLocaleString("ja-JP");
- const change=populationSimulationTotal-populationSimulationBaseTotal;
+ const el=document.getElementById("populationSimulationStatus");if(!el)return;
+ if(!populationSimulationValues){el.textContent="人口シミュレーション：地理データから初期人口を推定";return;}
+ const fmt=value=>Math.round(value).toLocaleString("ja-JP"),change=populationSimulationTotal-populationSimulationBaseTotal;
  const ratio=populationSimulationBaseTotal>0?change/populationSimulationBaseTotal*100:0;
- el.textContent="動的人口（"+populationSimulationLastYear+"年）："+fmt(populationSimulationTotal)+"人"
+ el.textContent="推定人口（"+populationSimulationLastYear+"年）："+fmt(populationSimulationTotal)+"人"
   +"\n1500年比："+(ratio>=0?"+":"")+ratio.toFixed(1)+"%"
   +"\n直近10年：出生 "+fmt(populationSimulationBirths)+" / 死亡 "+fmt(populationSimulationDeaths);
 }
 function populationDensityColor(density){
  if(!(density>0))return null;
- const t=Math.max(0,Math.min(1,Math.log10(1+density)/3.25));
- const stops=[
-  [246,222,170],[235,170,102],[218,112,76],[180,65,67],[112,34,64]
- ];
+ const t=Math.max(0,Math.min(1,Math.log10(1+density)/3.25)),stops=[[246,222,170],[235,170,102],[218,112,76],[180,65,67],[112,34,64]];
  const scaled=t*(stops.length-1),index=Math.min(stops.length-2,Math.floor(scaled)),f=scaled-index;
  return stops[index].map((v,i)=>Math.round(v+(stops[index+1][i]-v)*f));
 }
 async function renderPopulationRaster(){
- if(!populationValues)return false;
- const token=++populationRenderToken,canvas=document.createElement("canvas");
- canvas.width=width;canvas.height=height;
+ if(!populationSimulationValues)return false;
+ const token=++populationRenderToken,canvas=document.createElement("canvas");canvas.width=width;canvas.height=height;
  const ctx=canvas.getContext("2d"),image=ctx.createImageData(width,height),dst=image.data;
  for(let y=0;y<height;y++){
-  if(y%8===0){
-   if(token!==populationRenderToken)return false;
-   document.getElementById("status").textContent="1500年人口分布を描画中… "+Math.round(y/height*100)+"%";
-   await new Promise(resolve=>requestAnimationFrame(resolve));
-  }
+  if(y%8===0){if(token!==populationRenderToken)return false;await new Promise(resolve=>requestAnimationFrame(resolve));}
   for(let x=0;x<width;x++){
-   const geo=projection.invert([(x+.5)/qualityScale,(y+.5)/qualityScale]);if(!geo)continue;
-   const lon=geo[0],lat=geo[1];
-   if(lon < -180||lon > 180||lat < -89.95||lat > 89.95)continue;
-   let count,cellArea;
-   if(populationSimulationHasAdvanced){
-    const sx=Math.min(719,Math.max(0,Math.floor((lon+180)*2)));
-    const sy=Math.min(359,Math.max(0,Math.floor((90-lat)*2)));
-    count=populationSimulationValues[sy*720+sx];
-    cellArea=3091*Math.max(.015,Math.cos(lat*Math.PI/180));
-   }else{
-    const sx=Math.min(4319,Math.max(0,Math.floor((lon+180)*12)));
-    const sy=Math.min(2159,Math.max(0,Math.floor((90-lat)*12)));
-    count=populationValues[sy*4320+sx];
-    cellArea=85.86*Math.max(.015,Math.cos(lat*Math.PI/180));
-   }
-   if(!(count>0))continue;
-   const color=populationDensityColor(count/cellArea);if(!color)continue;
-   const di=(y*width+x)*4;
-   dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];
+   const geo=projection.invert([x+.5,y+.5]);if(!geo)continue;
+   const lon=geo[0],lat=geo[1];if(lon< -180||lon>180||lat< -85||lat>85)continue;
+   const sx=Math.min(719,Math.max(0,Math.floor((lon+180)*2))),sy=Math.min(359,Math.max(0,Math.floor((90-lat)*2)));
+   const count=populationSimulationValues[sy*720+sx],cellArea=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
+   if(!(count>0))continue;const color=populationDensityColor(count/cellArea);if(!color)continue;
+   const di=(y*width+x)*4;dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];
    dst[di+3]=Math.round(105+Math.min(125,Math.log10(1+count/cellArea)*38));
   }
  }
  if(token!==populationRenderToken)return false;
- ctx.putImageData(image,0,0);
- populationGroup.selectAll("*").remove();
- populationGroup.append("image").attr("class","population-raster")
-  .attr("x",0).attr("y",0).attr("width",width).attr("height",height)
-  .attr("preserveAspectRatio","none")
-  .attr("href",canvas.toDataURL("image/png"))
-  .attr("pointer-events","none");
- document.getElementById("climateLegendTitle").textContent=populationSimulationHasAdvanced?"推定人口密度（人/km²・0.5度格子）":"人口密度（人/km²）";
- document.getElementById("climateGradient").style.background=
-  "linear-gradient(90deg,#f6deaA,#ebaA66,#da704c,#b44143,#702240)";
- document.getElementById("climateLegendLabels").textContent="低密度　　→　　高密度（対数表示）";
- return true;
+ ctx.putImageData(image,0,0);populationGroup.selectAll("*").remove();
+ populationGroup.append("image").attr("class","population-raster").attr("x",0).attr("y",0).attr("width",width).attr("height",height)
+  .attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
+ document.getElementById("climateLegendTitle").textContent="推定人口密度（人/km²・0.5度格子）";
+ document.getElementById("climateGradient").style.background="linear-gradient(90deg,#f6deaA,#ebaA66,#da704c,#b44143,#702240)";
+ document.getElementById("climateLegendLabels").textContent="低密度　　→　　高密度（対数表示）";return true;
 }
 function setPopulationMode(enabled){
- if(enabled){
-  if(climateEnabled)setClimateMode(false);
-  if(demEnabled)setDemMode(false);
-  if(terrainEnabled)setTerrainMode(false);
- }
- populationEnabled=enabled;
- populationGroup.style("display",enabled?"":"none");
- mapboxElement.classList.toggle("population-mode",enabled);
- historyGroup.selectAll("path.polity-core:not(.player-nation)")
-  .attr("fill-opacity",enabled?.10:.82);
- const button=document.getElementById("populationToggle");
- button.classList.toggle("active",enabled);
- button.textContent=enabled?"👥 1500年人口：ON":"👥 1500年人口：OFF";
- if(enabled){
-  document.getElementById("maplabel").textContent="世界地図 · 1500年人口分布";
-  document.getElementById("status").textContent=
-   "HYDE 3.2.1 / 1500年推定人口："+Math.round(populationMeta.totalPopulation).toLocaleString("ja-JP")+"人";
- }else{
-  populationRenderToken++;
-  document.getElementById("maplabel").textContent="世界地図 · 1500年政治地図";
- }
-}
-async function importPopulationZip(file){
- const button=document.getElementById("populationToggle");
- button.disabled=true;button.textContent="👥 人口データを展開中…";
- try{
-  if(!window.JSZip)throw new Error("ZIP展開ライブラリを読み込めません");
-  const zip=await JSZip.loadAsync(file);
-  const entryName=Object.keys(zip.files).find(name=>/(^|\/)popc_1500\.asc$/i.test(name)&&!zip.files[name].dir);
-  if(!entryName)throw new Error("ZIP内にpopc_1500.ascがありません。HYDE 3.2.1の1500年人口ZIPを選択してください");
-  document.getElementById("status").textContent="HYDE 3.2.1の1500年人口グリッドを展開中…";
-  const text=await zip.file(entryName).async("string");
-  const parsed=await parseHydePopulationAscii(text);
-  const meta={
-   format:"HYDE3.2.1-popc",year:1500,scenario:"baseline",
-   width:4320,height:2160,resolution_degrees:1/12,
-   totalPopulation:parsed.total,
-   source:"Klein Goldewijk et al. / HYDE 3.2.1",
-   license:"CC BY 3.0"
-  };
-  await saveClimateBlob(HYDE_POPULATION_KEY,new Blob([parsed.values.buffer],{type:"application/octet-stream"}));
-  await saveClimateBlob(HYDE_POPULATION_META_KEY,meta);
-  populationBlobAvailable=true;populationReady=false;
-  populationValues=null;
-  await loadPopulation();
-  await renderPopulationRaster();
-  setPopulationMode(true);
-  document.getElementById("status").textContent=
-   "HYDE 3.2.1の1500年人口を登録しました："+Math.round(parsed.total).toLocaleString("ja-JP")+"人（全球推計）";
- }catch(error){
-  console.error("HYDE population import failed:",error);
-  button.textContent="👥 人口データ読み込み失敗";
-  document.getElementById("status").textContent=error.message||"人口データを読み込めませんでした";
- }finally{
-  button.disabled=false;
-  document.getElementById("populationFile").value="";
-  if(!populationEnabled)button.textContent=populationBlobAvailable?"👥 1500年人口：OFF":"👥 1500年人口データを読み込む";
- }
+ if(enabled){if(climateEnabled)setClimateMode(false);if(demEnabled)setDemMode(false);if(terrainEnabled)setTerrainMode(false);}
+ populationEnabled=enabled;populationGroup.style("display",enabled?"":"none");mapboxElement.classList.toggle("population-mode",enabled);
+ historyGroup.selectAll("path.polity-core:not(.player-nation)").attr("fill-opacity",enabled?.10:.82);
+ const button=document.getElementById("populationToggle");button.classList.toggle("active",enabled);
+ button.textContent=enabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";
+ if(enabled){document.getElementById("maplabel").textContent="世界地図 · 自然条件から推定した人口分布";
+  document.getElementById("status").textContent="地理条件に基づく人口推定："+Math.round(populationSimulationTotal).toLocaleString("ja-JP")+"人（1500年基準・暫定較正）";}
+ else{populationRenderToken++;document.getElementById("maplabel").textContent="世界地図 · 1500年政治地図";}
 }
 document.getElementById("populationToggle").onclick=async()=>{
- const button=document.getElementById("populationToggle");
  if(populationEnabled){setPopulationMode(false);return;}
- try{
-  if(!populationBlobAvailable){
-   document.getElementById("status").textContent=
-    "HYDE 3.2.1の1500AD_pop.zipを選択してください。登録後はこのブラウザに保存されます。";
-   document.getElementById("populationFile").click();return;
-  }
-  button.disabled=true;button.textContent="👥 人口データを準備中…";
-  await loadPopulation();
-  await renderPopulationRaster();
-  setPopulationMode(true);
- }catch(error){
-  console.error(error);
-  document.getElementById("status").textContent=error.message||"人口データを読み込めませんでした";
- }finally{button.disabled=false;}
+ const button=document.getElementById("populationToggle");
+ if(populationSimulationValues){await renderPopulationRaster();setPopulationMode(true);return;}
+ try{await initializePopulationSimulation();}
+ catch(error){console.error("Environment-based population initialization failed:",error);document.getElementById("status").textContent=error.message||"地理条件から人口を推定できませんでした";}
+ finally{button.disabled=false;button.textContent=populationEnabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";}
 };
-document.getElementById("populationFile").addEventListener("change",event=>{
- const file=event.target.files&&event.target.files[0];if(file)importPopulationZip(file);
-});
-checkStoredPopulation();
-
 // ==========================================
  // DEM DATA: NOAA ETOPO 2022
  // ==========================================
