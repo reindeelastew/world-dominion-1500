@@ -572,6 +572,7 @@ let populationSimulationTotal=0;
 let populationSimulationBirths=0;
 let populationSimulationDeaths=0;
 let populationSimulationLastYear=1500;
+let populationSimulationHasAdvanced=false;
 let demEnabled=false;
 let demReady=false;
 let demBlobAvailable=false;
@@ -1538,6 +1539,7 @@ function initializePopulationSimulation(){
  populationSimulationBirths=0;
  populationSimulationDeaths=0;
  populationSimulationLastYear=1500;
+ populationSimulationHasAdvanced=false;
  for(let y=1510;y<=year;y+=10)advancePopulationDecade(y);
  populationSimulationLastYear=year;
  updatePopulationSimulationStatus();
@@ -1561,6 +1563,7 @@ function advancePopulationDecade(targetYear){
   deaths+=died;
   total+=next;
  }
+ populationSimulationHasAdvanced=true;
  populationSimulationBirths=births;
  populationSimulationDeaths=deaths;
  populationSimulationTotal=total;
@@ -1606,7 +1609,7 @@ async function renderPopulationRaster(){
    const lon=geo[0],lat=geo[1];
    if(lon < -180||lon > 180||lat < -89.95||lat > 89.95)continue;
    let count,cellArea;
-   if(populationSimulationValues){
+   if(populationSimulationHasAdvanced){
     const sx=Math.min(359,Math.max(0,Math.floor(lon+180)));
     const sy=Math.min(179,Math.max(0,Math.floor(90-lat)));
     count=populationSimulationValues[sy*360+sx];
@@ -1632,7 +1635,7 @@ async function renderPopulationRaster(){
   .attr("preserveAspectRatio","none")
   .attr("href",canvas.toDataURL("image/png"))
   .attr("pointer-events","none");
- document.getElementById("climateLegendTitle").textContent=populationSimulationValues?"推定人口密度（人/km²・1度格子）":"人口密度（人/km²）";
+ document.getElementById("climateLegendTitle").textContent=populationSimulationHasAdvanced?"推定人口密度（人/km²・1度格子）":"人口密度（人/km²）";
  document.getElementById("climateGradient").style.background=
   "linear-gradient(90deg,#f6deaA,#ebaA66,#da704c,#b44143,#702240)";
  document.getElementById("climateLegendLabels").textContent="低密度　　→　　高密度（対数表示）";
