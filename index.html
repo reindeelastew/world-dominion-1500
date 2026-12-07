@@ -145,6 +145,11 @@ button:hover,button.active{
 .population-controls button.active{background:#6b4d35;border-color:#e0b17b}
  .hyde-population-controls{top:432px}
  .population-note{top:474px}
+.wetland-controls{position:absolute;left:12px;top:520px;z-index:12}
+.wetland-controls button{font-size:11px;padding:8px 10px;background:#182936ed;border-color:#71818a}
+.wetland-controls button.active{background:#315e58;border-color:#8bd0b5}
+.wetland-note{position:absolute;left:12px;top:562px;z-index:11;background:#142b38e8;border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:10px;color:#c6e8d8;pointer-events:none;display:none;max-width:300px}
+#mapbox.wetland-mode .wetland-note{display:block}
 .population-note{position:absolute;left:12px;top:430px;z-index:11;background:#142b38e8;border:1px solid var(--line);border-radius:5px;padding:6px 8px;font-size:10px;color:#f0d2ae;pointer-events:none;display:none;max-width:300px}
 #mapbox.population-mode .population-note{display:block}
 #mapbox.population-mode .climate-legend{display:block}
@@ -292,7 +297,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.51 · World in 1500
+  Prototype 1.1.52 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -380,6 +385,9 @@ footer{
  <div class="travel-cost-controls"><button id="landTravelCostButton" type="button">🧭 陸上通行コストを計算</button></div>
  <div class="land-travel-cost-note">総合通行しやすさ：緑ほど移動しやすく、赤ほど困難（標高・傾斜・地形・気温・降水量・植生）</div>
  <input id="demFile" type="file" accept=".zip,application/zip" hidden>
+ <div class="wetland-controls"><button id="wetlandToggle" type="button">🌿 湿地データを登録</button></div>
+ <input id="wetlandFile" type="file" accept=".zip,application/zip" hidden>
+ <div class="wetland-note">GLWD v2 · 湿地分類・被覆率（現代の分布）</div>
  <div class="dem-note">NOAA ETOPO 2022 · 標高・海底地形（0.1°集約）</div>
  <div class="river-controls"><button id="riverToggle" type="button">🌊 大河川：OFF</button><button id="riverNamesToggle" class="active" type="button">🏷 河川名：ON</button></div>
  <div class="river-note">Natural Earth 5.0.0 · 主要河川と湖内の河道中心線</div>
@@ -523,6 +531,7 @@ const populationGroup=rootGroup.append("g").attr("class","population-layer").sty
 const historyGroup=rootGroup.append("g").attr("class","history-layer");
 // 解析レイヤーは政治・交易などの履歴レイヤーより上に重ねる。
 const landTravelCostGroup=rootGroup.append("g").attr("class","land-travel-cost-layer").style("display","none").attr("pointer-events","none");
+const wetlandGroup=rootGroup.append("g").attr("class","wetland-layer").style("display","none").attr("pointer-events","none");
 const overlayGroup=svg.append("g").attr("class","screen-overlay");
 
 // 東西方向のワールドラップ。地図本体を左右に複製し、端を越えても地図が続くようにする。
@@ -619,7 +628,7 @@ let populationSimulationHasAdvanced=false;
 let demEnabled=false;
 let demReady=false;
 let demBlobAvailable=false;
-let demPixels=null;
+let demPixels=null,wetlandPixels=null,wetlandBlobAvailable=false,wetlandReady=false,wetlandEnabled=false,wetlandRenderToken=0;
 let demObjectUrl=null;
 let demRenderToken=0;
 let climateMode="temperature";
@@ -652,6 +661,7 @@ const climateMonthlyTempKey=m=>"climate-monthly-temp-"+String(m).padStart(2,"0")
 const climateMonthlyPrecipKey=m=>"climate-monthly-precip-"+String(m).padStart(2,"0");
 const DEM_ELEVATION_KEY="dem-elevation-png";
 const DEM_META_KEY="dem-meta";
+const WETLAND_RASTER_KEY="wetland-mainclass-png",WETLAND_META_KEY="wetland-meta";
 let terrainBlobAvailable=false;
 
 // GBLU v1.1 のコード順（1–24）。index 21 / code 251 は
@@ -1897,7 +1907,9 @@ document.getElementById("populationToggle").onclick=async()=>{
      const climatePenalty=thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45;
      const vegetationFriction=vegetationPenalty[vegetation]??30;
      const wetnessPenalty=annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015);
-     const totalPenalty=reliefPenalty*.45+climatePenalty*.25+vegetationFriction*.25+wetnessPenalty*.05;
+     let wetlandFriction=0;
+     if(wetlandPixels){const wc=wetlandPixels[gi],wf=wetlandPixels[gi+1];if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=cf*Math.min(1,wf/100);}}
+     const totalPenalty=reliefPenalty*.42+climatePenalty*.23+vegetationFriction*.23+wetnessPenalty*.04+wetlandFriction*.08;
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty)));
      valid[index]=1;
     }
@@ -2047,6 +2059,21 @@ document.getElementById("populationToggle").onclick=async()=>{
  checkStoredDem();
 
 // ==========================================
+// ==========================================
+ // WETLAND DATA: GLWD v2 (0.1-degree game grid)
+ // PNG: red=dominant class 0-33, green=coverage percent 0-100
+ // ==========================================
+ function wetlandDecode(blob){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(blob),img=new Image();img.onload=()=>{try{if(img.naturalWidth!==3600||img.naturalHeight!==1700)throw Error("湿地画像は3600×1700である必要があります");const c=document.createElement("canvas");c.width=3600;c.height=1700;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(img,0,0);resolve(x.getImageData(0,0,3600,1700).data);}catch(e){reject(e);}finally{URL.revokeObjectURL(url);}};img.onerror=()=>reject(Error("湿地画像を読み込めません"));img.src=url;});}
+ async function checkStoredWetland(){try{const [b,m]=await Promise.all([getClimateBlob(WETLAND_RASTER_KEY),getClimateBlob(WETLAND_META_KEY)]);wetlandBlobAvailable=!!b&&!!m&&m.format==="GLWDv2-0.1deg-v1"&&m.width===3600&&m.height===1700&&m.resolution_degrees===0.1&&m.encoding==="class_red_fraction_green_percent";document.getElementById("wetlandToggle").textContent=wetlandBlobAvailable?"🌿 湿地レイヤー：OFF":"🌿 湿地データを登録";}catch(e){console.warn(e);}}
+ async function loadWetland(){if(wetlandReady)return;const [b,m]=await Promise.all([getClimateBlob(WETLAND_RASTER_KEY),getClimateBlob(WETLAND_META_KEY)]);if(!b||!m||m.format!=="GLWDv2-0.1deg-v1")throw Error("GLWD v2の湿地データがありません");wetlandPixels=await wetlandDecode(b);wetlandReady=true;}
+ function wetlandColor(c){if(c<=3)return [47,126,163];if(c===5)return [34,104,70];if(c===8||(c>=22&&c<=27))return [126,91,112];if(c===28||c===29||c===31)return [53,143,132];if(c===33)return [164,181,103];return [91,145,105];}
+ async function renderWetland(){if(!wetlandPixels)return;const token=++wetlandRenderToken,q=renderQualityScale(),w=Math.max(1,Math.floor(width*q)),h=Math.max(1,Math.floor(height*q)),c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),d=im.data;for(let y=0;y<h;y++){if(y%8===0){if(token!==wetlandRenderToken)return;await new Promise(requestAnimationFrame);}for(let xx=0;xx<w;xx++){const p=projection.invert([(xx+.5)/q,(y+.5)/q]);if(!p||p[1]<-85||p[1]>85)continue;const sx=Math.max(0,Math.min(3599,Math.floor((p[0]+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-p[1])*10))),i=(sy*3600+sx)*4,cl=wetlandPixels[i],f=wetlandPixels[i+1];if(!cl||!f)continue;const col=wetlandColor(cl),j=(y*w+xx)*4;d[j]=col[0];d[j+1]=col[1];d[j+2]=col[2];d[j+3]=Math.round(35+Math.min(100,f)*1.65);}}if(token!==wetlandRenderToken)return;x.putImageData(im,0,0);wetlandGroup.selectAll("*").remove();wetlandGroup.append("image").attr("width",width).attr("height",height).attr("href",c.toDataURL()).attr("pointer-events","none");wetlandGroup.style("display","").raise();}
+ function setWetlandMode(on){wetlandEnabled=on;wetlandGroup.style("display",on?"":"none");mapboxElement.classList.toggle("wetland-mode",on);const b=document.getElementById("wetlandToggle");b.classList.toggle("active",on);b.textContent=on?"🌿 湿地レイヤー：ON":"🌿 湿地レイヤー：OFF";if(on)document.getElementById("maplabel").textContent="世界地図 · 湿地分布（GLWD v2）";}
+ async function importWetlandZip(file){const b=document.getElementById("wetlandToggle"),status=document.getElementById("status");b.disabled=true;try{const z=await JSZip.loadAsync(file),mf=z.file("wetland_metadata.json"),pf=z.file("wetland_mainclass.png");if(!mf||!pf)throw Error("wetland_metadata.jsonとwetland_mainclass.pngが必要です");const m=JSON.parse(await mf.async("text"));if(m.format!=="GLWDv2-0.1deg-v1"||m.width!==3600||m.height!==1700||m.resolution_degrees!==0.1||m.encoding!=="class_red_fraction_green_percent")throw Error("湿地データの仕様が一致しません");const blob=await pf.async("blob"),pixels=await wetlandDecode(blob);await saveClimateBlob(WETLAND_RASTER_KEY,blob);await saveClimateBlob(WETLAND_META_KEY,m);wetlandPixels=pixels;wetlandReady=true;wetlandBlobAvailable=true;await renderWetland();setWetlandMode(true);status.textContent="GLWD v2湿地データを登録しました。現代分布データです。";}catch(e){status.textContent="湿地データ取り込み失敗："+e.message;}finally{b.disabled=false;document.getElementById("wetlandFile").value="";if(!wetlandEnabled)b.textContent=wetlandBlobAvailable?"🌿 湿地レイヤー：OFF":"🌿 湿地データを登録";}}
+ document.getElementById("wetlandToggle").onclick=async()=>{if(wetlandEnabled){setWetlandMode(false);return;}if(!wetlandBlobAvailable){document.getElementById("wetlandFile").click();return;}const b=document.getElementById("wetlandToggle");b.disabled=true;try{await loadWetland();await renderWetland();setWetlandMode(true);}catch(e){document.getElementById("status").textContent=e.message;}finally{b.disabled=false;}};
+ document.getElementById("wetlandFile").addEventListener("change",e=>{const f=e.target.files&&e.target.files[0];if(f)importWetlandZip(f);});
+ checkStoredWetland();
+
 // 3. CULTURES
 // ==========================================
 const historicalCultures=[
