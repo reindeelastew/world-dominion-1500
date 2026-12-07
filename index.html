@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.39</title>
+<title>WORLD DOMINION 1.1.40</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -236,7 +236,7 @@ footer{
 .trade-hub-point{cursor:pointer;pointer-events:all}
 .trade-hub-point:hover{stroke:#fff2c6;stroke-width:2px}
 .trade-hub-dot{stroke-linejoin:round}
-.trade-hub-label{font-size:14px;font-weight:800;fill:#fff0c6;paint-order:stroke;stroke:#172832;stroke-width:4.5px;stroke-linejoin:round;pointer-events:none}
+.trade-hub-label{font-size:18px;font-weight:900;fill:#fff0c6;paint-order:stroke;stroke:#172832;stroke-width:5.5px;stroke-linejoin:round;pointer-events:none}
 .region-area{
  fill:#8ea9b1;fill-opacity:.13;
  stroke:#b5d0d7;stroke-width:1.2;
@@ -285,7 +285,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.39 · World in 1500
+  Prototype 1.1.40 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -2689,7 +2689,7 @@ function updateScreenMarkers(transform){
  if(showTrade){
   tradeHubs.forEach(d=>{
    const point=transform.apply(projection([d.lon,d.lat]));
-   labelData.push({type:"trade-hub",data:d,x:point[0],y:point[1],fontSize:14,offset:16,anchor:"start",priority:-1});
+   labelData.push({type:"trade-hub",data:d,x:point[0],y:point[1],fontSize:18,offset:21,anchor:"start",priority:-2});
   });
  }
 
