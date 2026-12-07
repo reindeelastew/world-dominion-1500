@@ -351,6 +351,7 @@ footer{
  <div class="terrain-note">GBLU v1.1 · 平原／丘陵／山地（起伏・標高区分）</div>
  <div class="climate-controls">
   <button id="climateToggle" type="button">☀ 気候データを読み込む</button>
+  <button id="climateMonthlyImport" type="button">🗓 月別データを登録</button>
   <select id="climateMode" aria-label="気候表示">
    <option value="temperature">年平均気温</option>
    <option value="precipitation">年間降水量</option>
@@ -367,6 +368,7 @@ footer{
   </select>
  </div>
  <input id="climateFile" type="file" accept=".zip,application/zip" hidden>
+ <input id="climateMonthlyFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-controls"><button id="demToggle" type="button">⛰ 標高データを読み込む</button></div>
  <input id="demFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-note">NOAA ETOPO 2022 · 標高・海底地形（0.1°集約）</div>
@@ -612,6 +614,11 @@ let climateMode="temperature";
 let climateBlobAvailable=false;
 let climateTempPixels=null;
 let climatePrecipPixels=null;
+let monthlyClimateBlobAvailable=false;
+let monthlyClimateTempPixels=null;
+let monthlyClimatePrecipPixels=null;
+let monthlyClimateLoadedMonth=0;
+let monthlyClimateObjectUrls=[];
   let gbluSuitabilityPixels=null;
   let riverIrrigationPixels=null;
   let riverIrrigationReady=false;
@@ -627,6 +634,9 @@ const GBLU_STORE_NAME="assets";
 const GBLU_KEY="gblu-png";
 const CLIMATE_TEMP_KEY="climate-temp-png";
 const CLIMATE_PRECIP_KEY="climate-precip-png";
+const CLIMATE_MONTHLY_META_KEY="climate-monthly-meta";
+const climateMonthlyTempKey=m=>"climate-monthly-temp-"+String(m).padStart(2,"0");
+const climateMonthlyPrecipKey=m=>"climate-monthly-precip-"+String(m).padStart(2,"0");
 const DEM_ELEVATION_KEY="dem-elevation-png";
 const DEM_META_KEY="dem-meta";
 let terrainBlobAvailable=false;
@@ -1059,6 +1069,13 @@ checkStoredGblu();
    document.getElementById("climateToggle").textContent=climateBlobAvailable?"☀ 気候レイヤー：OFF":"☀ 気候データを読み込む";
   }catch(error){console.warn("Climate storage check:",error);}
  }
+ async function checkStoredMonthlyClimate(){
+  try{
+   const meta=await getClimateBlob(CLIMATE_MONTHLY_META_KEY);
+   monthlyClimateBlobAvailable=!!meta&&meta.width===3600&&meta.height===1700&&meta.resolution_degrees===0.1&&meta.source==="CHELSA v2.1 climatologies";
+   document.getElementById("climateMonthlyImport").textContent=monthlyClimateBlobAvailable?"🗓 月別データ：登録済み":"🗓 月別データを登録";
+  }catch(error){console.warn("Monthly climate storage check:",error);}
+ }
  function climateImagePixels(blob){
   return new Promise((resolve,reject)=>{
    const url=URL.createObjectURL(blob),image=new Image();
@@ -1077,18 +1094,37 @@ checkStoredGblu();
  async function loadClimate(){
   if(climateReady)return true;
   const tempBlob=await getClimateBlob(CLIMATE_TEMP_KEY),precipBlob=await getClimateBlob(CLIMATE_PRECIP_KEY);
-  if(!tempBlob||!precipBlob)throw new Error("気候データZIPを先に読み込んでください");
+  if(!tempBlob||!precipBlob)throw new Error("年平均気候データZIPを先に読み込んでください");
   const [temp,precip]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
   climateObjectUrls.forEach(URL.revokeObjectURL);climateObjectUrls=[temp.url,precip.url];
   climateTempPixels=temp.data;climatePrecipPixels=precip.data;
   renderClimateRaster();climateReady=true;return true;
  }
+ async function loadMonthlyClimate(targetMonth){
+  const m=Math.max(1,Math.min(12,Number(targetMonth)||1));
+  if(!monthlyClimateBlobAvailable)return false;
+  if(monthlyClimateLoadedMonth===m&&monthlyClimateTempPixels&&monthlyClimatePrecipPixels)return true;
+  const [tempBlob,precipBlob]=await Promise.all([getClimateBlob(climateMonthlyTempKey(m)),getClimateBlob(climateMonthlyPrecipKey(m))]);
+  if(!tempBlob||!precipBlob)throw new Error(m+"月の月別気候データが見つかりません");
+  const [temp,precip]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
+  monthlyClimateObjectUrls.forEach(URL.revokeObjectURL);monthlyClimateObjectUrls=[temp.url,precip.url];
+  monthlyClimateTempPixels=temp.data;monthlyClimatePrecipPixels=precip.data;monthlyClimateLoadedMonth=m;
+  return true;
+ }
+ async function refreshMonthlyClimateForCurrentDate(){
+  if(!climateEnabled||!climateReady||!monthlyClimateBlobAvailable||!(climateMode==="temperature"||climateMode==="precipitation"))return;
+  if(monthlyClimateLoadedMonth===month)return;
+  try{await loadMonthlyClimate(month);renderClimateRaster();}
+  catch(error){console.error("Monthly climate refresh failed:",error);document.getElementById("status").textContent=error.message||"月別気候を更新できませんでした";}
+ }
  function climateTemperatureAt(i){
-  const code=climateTempPixels[i]*256+climateTempPixels[i+1];
+  const pixels=climateMode==="temperature"&&monthlyClimateLoadedMonth===month&&monthlyClimateTempPixels?monthlyClimateTempPixels:climateTempPixels;
+  const code=pixels[i]*256+pixels[i+1];
   return code===0?null:(code-10000)/10;
  }
  function climatePrecipitationAt(i){
-  const code=climatePrecipPixels[i]*256+climatePrecipPixels[i+1];
+  const pixels=climateMode==="precipitation"&&monthlyClimateLoadedMonth===month&&monthlyClimatePrecipPixels?monthlyClimatePrecipPixels:climatePrecipPixels;
+  const code=pixels[i]*256+pixels[i+1];
   return code===0?null:code-1;
  }
  function interpolateClimateColor(stops,value,min,max){
@@ -1370,11 +1406,11 @@ checkStoredGblu();
  function updateClimateLegend(){
   const title=document.getElementById("climateLegendTitle"),gradient=document.getElementById("climateGradient"),labels=document.getElementById("climateLegendLabels");
   if(climateMode==="temperature"){
-   title.textContent="年平均気温";gradient.style.background="linear-gradient(90deg,#23438b,#3d8bbe,#b4cdaa,#efc768,#d36636,#8b2326)";
+   title.textContent=monthlyClimateLoadedMonth===month?"月平均気温（"+month+"月）":"年平均気温";gradient.style.background="linear-gradient(90deg,#23438b,#3d8bbe,#b4cdaa,#efc768,#d36636,#8b2326)";
    labels.textContent="−20℃以下　　0℃　　15℃　　30℃以上";
   }else if(climateMode==="precipitation"){
-   title.textContent="年間降水量";gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
-   labels.textContent="少雨・乾燥　　→　　多雨・湿潤";
+   title.textContent=monthlyClimateLoadedMonth===month?"月降水量（"+month+"月・mm/月）":"年間降水量";gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
+   labels.textContent=monthlyClimateLoadedMonth===month?"少雨　　→　　多雨（各月の平年値）":"少雨・乾燥　　→　　多雨・湿潤";
   }else if(climateMode==="carrying_capacity"){
     title.textContent="人口扶養力・自然条件指数（0〜100）";
     gradient.style.background="linear-gradient(90deg,#9b633d,#d6b65c,#a5b94d,#4d9b45,#176b35)";
@@ -1440,7 +1476,7 @@ checkStoredGblu();
   // iOS Safariではawait後のfile input.click()がユーザー操作扱いにならない。
   // 未登録の場合はクリックイベント内で同期的にファイル選択を開く。
   if(!climateBlobAvailable){
-   document.getElementById("status").textContent="変換ノートブックで作成した climate_data.zip を選択してください。読み込み後はこのブラウザに保存されます。";
+   document.getElementById("status").textContent="年平均の climate_data.zip を選択してください。月別データは別ボタンから登録できます。読み込み後はこのブラウザに保存されます。";
    document.getElementById("climateFile").click();return;
   }
   const button=document.getElementById("climateToggle");button.disabled=true;button.textContent="☀ 気候データを描画中…";
@@ -1453,8 +1489,54 @@ checkStoredGblu();
 document.getElementById("climateFile").addEventListener("change",event=>{
   const file=event.target.files&&event.target.files[0];if(file)importClimateZip(file);
  });
+ async function importMonthlyClimateZip(file){
+  const button=document.getElementById("climateMonthlyImport");button.disabled=true;
+  try{
+   if(!window.JSZip)throw new Error("ZIP展開ライブラリを読み込めません");
+   const zip=await JSZip.loadAsync(file),metaFile=zip.file("climate_monthly_metadata.json");
+   if(!metaFile)throw new Error("ZIP内に climate_monthly_metadata.json がありません");
+   const meta=JSON.parse(await metaFile.async("text"));
+   if(meta.source!=="CHELSA v2.1 climatologies"||meta.width!==3600||meta.height!==1700||meta.resolution_degrees!==0.1||meta.temperature?.variable!=="tas"||meta.precipitation?.variable!=="pr"||meta.png_encoding!=="16-bit unsigned integer stored in red/green channels; 0 is nodata")throw new Error("月別気候データの仕様が一致しません");
+   const entries=[];
+   for(let m=1;m<=12;m++){
+    const mm=String(m).padStart(2,"0"),temp=zip.file("climate_temp_"+mm+".png"),precip=zip.file("climate_precip_"+mm+".png");
+    if(!temp||!precip)throw new Error(m+"月の気温・降水量画像が不足しています");
+    entries.push({m,temp,precip});
+   }
+   button.textContent="🗓 月別データを保存中…";
+   for(let i=0;i<entries.length;i++){
+    const entry=entries[i],tempBlob=await entry.temp.async("blob"),precipBlob=await entry.precip.async("blob");
+    await saveClimateBlob(climateMonthlyTempKey(entry.m),tempBlob);
+    await saveClimateBlob(climateMonthlyPrecipKey(entry.m),precipBlob);
+    button.textContent="🗓 保存中… "+(i+1)+"/12月";
+   }
+   await saveClimateBlob(CLIMATE_MONTHLY_META_KEY,meta);
+   monthlyClimateBlobAvailable=true;monthlyClimateLoadedMonth=0;monthlyClimateTempPixels=null;monthlyClimatePrecipPixels=null;
+   if(climateReady&&(climateMode==="temperature"||climateMode==="precipitation")){await loadMonthlyClimate(month);renderClimateRaster();}
+   document.getElementById("status").textContent="CHELSA v2.1の月別気温・降水量を登録しました。ゲーム内の日付に合わせて月ごとに切り替わります（1981–2010年平年値）。";
+  }catch(error){
+   console.error("Monthly climate import failed:",error);
+   document.getElementById("status").textContent=error.message||"月別気候データを登録できませんでした";
+  }finally{
+   button.disabled=false;document.getElementById("climateMonthlyFile").value="";
+   button.textContent=monthlyClimateBlobAvailable?"🗓 月別データ：登録済み":"🗓 月別データを登録";
+  }
+ }
+ document.getElementById("climateMonthlyImport").onclick=()=>{
+  document.getElementById("status").textContent="Colabで作成した climate_monthly_data.zip を選択してください。24枚の画像をこのブラウザに保存します。";
+  document.getElementById("climateMonthlyFile").click();
+ };
+ document.getElementById("climateMonthlyFile").addEventListener("change",event=>{
+  const file=event.target.files&&event.target.files[0];if(file)importMonthlyClimateZip(file);
+ });
  document.getElementById("climateMode").addEventListener("change",async event=>{
   const previous=climateMode,next=event.target.value;
+  if((next==="temperature"||next==="precipitation")&&monthlyClimateBlobAvailable){
+   event.target.disabled=true;
+   try{await loadMonthlyClimate(month);}
+   catch(error){console.warn("月別気候を読み込めません。年平均値を表示します:",error);document.getElementById("status").textContent=error.message||"月別気候を読み込めませんでした";}
+   finally{event.target.disabled=false;}
+  }
   if(next==="vegetation"||next==="carrying_capacity"||next.startsWith("agriculture")||next.startsWith("horse")){
    const status=document.getElementById("status");
    status.textContent=next==="vegetation"?"植生を推定するため、気候・標高・GBLU地形データを準備しています…":next==="carrying_capacity"?"人口扶養力を計算するため、気候・標高・GBLU地形データを準備しています…":"適性を計算するため、CHELSA気候・ETOPO標高・GBLU地形データを準備しています…";
@@ -1488,6 +1570,7 @@ document.getElementById("climateFile").addEventListener("change",event=>{
   }
  });
  checkStoredClimate();
+ checkStoredMonthlyClimate();
 
 
 // ==========================================
@@ -3556,8 +3639,9 @@ function advanceOneGameDay(){
  return true;
 }
 function advanceGameDays(count){
- const amount=Math.max(0,Math.floor(count));
+ const amount=Math.max(0,Math.floor(count)),startDate=year+"-"+month;
  for(let i=0;i<amount;i++)if(!advanceOneGameDay())break;
+ if(startDate!==year+"-"+month)refreshMonthlyClimateForCurrentDate();
 }
 function advanceDay(){
  advanceGameDays(1);
