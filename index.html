@@ -1461,7 +1461,9 @@ checkStoredGblu();
    const [t,p]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
    URL.revokeObjectURL(t.url);URL.revokeObjectURL(p.url);
    await saveClimateBlob(CLIMATE_TEMP_KEY,tempBlob);await saveClimateBlob(CLIMATE_PRECIP_KEY,precipBlob);
-   climateBlobAvailable=true;climateReady=false;await loadClimate();setClimateMode(true);
+   climateBlobAvailable=true;climateReady=false;await loadClimate();
+   if(monthlyClimateBlobAvailable&&(climateMode==="temperature"||climateMode==="precipitation")){await loadMonthlyClimate(month);renderClimateRaster();}
+   setClimateMode(true);
    document.getElementById("status").textContent="CHELSA v2.1 気候データを登録しました（1981–2010年平均・0.1°）";
   }catch(error){
    console.error("Climate import failed:",error);button.textContent="☀ 気候読み込み失敗";
@@ -1481,7 +1483,7 @@ checkStoredGblu();
   }
   const button=document.getElementById("climateToggle");button.disabled=true;button.textContent="☀ 気候データを描画中…";
   (async()=>{
-   try{await loadClimate();setClimateMode(true);}
+   try{await loadClimate();if(monthlyClimateBlobAvailable&&(climateMode==="temperature"||climateMode==="precipitation")){await loadMonthlyClimate(month);renderClimateRaster();}setClimateMode(true);}
    catch(error){console.error(error);document.getElementById("status").textContent=error.message||"気候データを読み込めませんでした";}
    finally{button.disabled=false;}
   })();
