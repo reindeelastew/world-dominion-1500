@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.32</title>
+<title>WORLD DOMINION 1.1.33</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.32 · World in 1500
+  Prototype 1.1.33 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1129,14 +1129,33 @@ checkStoredGblu();
   return [127,151,181];
  }
  async function prepareAgricultureInputs(){
-   await loadClimate();
-   await loadDem();
-   await loadTerrain();
-   if(!terrainSourceImage)throw new Error("GBLU地形データを読み込めません");
+   // 人口推定では表示用の地図を描画せず、解析に必要な元ラスタだけを読む。
+   if(!climateReady){
+    const [tempBlob,precipBlob]=await Promise.all([getClimateBlob(CLIMATE_TEMP_KEY),getClimateBlob(CLIMATE_PRECIP_KEY)]);
+    if(!tempBlob||!precipBlob)throw new Error("気候データZIPを先に読み込んでください");
+    const [temp,precip]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
+    climateObjectUrls.forEach(URL.revokeObjectURL);climateObjectUrls=[temp.url,precip.url];
+    climateTempPixels=temp.data;climatePrecipPixels=precip.data;climateReady=true;
+   }
+   if(!demReady){
+    const [blob,meta]=await Promise.all([getClimateBlob(DEM_ELEVATION_KEY),getClimateBlob(DEM_META_KEY)]);
+    if(!blob||!meta||meta.format!=="ETOPO2022-v1"||meta.width!==3600||meta.height!==1700||meta.resolution_degrees!==0.1||meta.encoding!=="meters_plus_12001")throw new Error("保存済みDEMが見つかりません。dem_data.zipを読み込んでください");
+    const decoded=await demImagePixels(blob);
+    if(demObjectUrl)URL.revokeObjectURL(demObjectUrl);
+    demPixels=decoded.data;demObjectUrl=decoded.url;demReady=true;
+   }
+   if(!terrainReady||!terrainSourceImage){
+    const blob=await getStoredGbluBlob();if(!blob)throw new Error("GBLUデータがまだ登録されていません");
+    const image=new Image(),url=URL.createObjectURL(blob);
+    try{
+     await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("GBLU画像を読み込めません"));image.src=url;});
+     if(image.naturalWidth!==14400||image.naturalHeight!==6800)throw new Error("GBLU画像のサイズが想定と異なります");
+     terrainSourceImage=image;terrainReady=true;terrainBlobAvailable=true;
+    }finally{URL.revokeObjectURL(url);}
+   }
    if(!gbluSuitabilityPixels){
     const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
-    const ctx=canvas.getContext("2d",{willReadFrequently:true});
-    ctx.imageSmoothingEnabled=false;
+    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
     ctx.drawImage(terrainSourceImage,0,0,3600,1700);
     gbluSuitabilityPixels=ctx.getImageData(0,0,3600,1700).data;
    }
@@ -1448,12 +1467,12 @@ async function initializePopulationSimulation(){
  try{
   document.getElementById("status").textContent="人口推定用の気候・標高・地形データを準備中…";
   await prepareAgricultureInputs();
-  document.getElementById("status").textContent="河川の灌漑可能圏を準備中…";
-  try{await prepareRiverIrrigationRaster();}catch(error){console.warn("River correction unavailable; estimating without river bonus:",error);}
+  // 河川ラスタの全面生成は負荷が大きいため、初回人口推定では省略する。
+  // 既に河川補正ラスタがあれば carryingCapacityAt() が利用する。
   const cellCount=720*360,capacities=new Float64Array(cellCount),weights=new Float64Array(cellCount);
   let weightTotal=0,validCells=0;
   for(let sy=0;sy<360;sy++){
-   if(sy%6===0){document.getElementById("status").textContent="1500年初期人口を推定中… "+Math.round(sy/360*100)+"%";await new Promise(resolve=>requestAnimationFrame(resolve));}
+   if(sy%2===0){document.getElementById("status").textContent="1500年初期人口を推定中… "+Math.round(sy/360*100)+"%";await new Promise(resolve=>requestAnimationFrame(resolve));}
    const lat=89.75-sy*.5;if(lat>85||lat< -85)continue;
    const climateY=Math.min(1699,Math.max(0,Math.floor((85-lat)*10)));
    const area=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
