@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.29</title>
+<title>WORLD DOMINION 1.1.30</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.29 · World in 1500
+  Prototype 1.1.30 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -380,6 +380,7 @@ footer{
 
  <div class="section">SYSTEM STATUS</div>
  <div id="status" style="font-size:11px;color:var(--muted)">初期化中</div>
+ <div id="populationSimulationStatus" style="font-size:11px;color:#d8c39b;line-height:1.65;margin-top:8px">人口シミュレーション：HYDE 1500年人口データ待ち</div>
 </aside>
 
 <button class="sidebar-toggle" id="toggleLeft"
@@ -564,6 +565,13 @@ let populationBlobAvailable=false;
 let populationValues=null;
 let populationMeta=null;
 let populationRenderToken=0;
+let populationSimulationValues=null;
+let populationCapacityValues=null;
+let populationSimulationBaseTotal=0;
+let populationSimulationTotal=0;
+let populationSimulationBirths=0;
+let populationSimulationDeaths=0;
+let populationSimulationLastYear=1500;
 let demEnabled=false;
 let demReady=false;
 let demBlobAvailable=false;
@@ -1501,7 +1509,77 @@ async function loadPopulation(){
  populationValues=new Float32Array(buffer);
  populationMeta=meta;
  populationReady=true;
+ initializePopulationSimulation();
  return true;
+}
+// 1500年のHYDE人口を1度格子へ集約し、軽量な人口シミュレーション用状態を作る。
+// 表示用の5分角データは保持し、時間発展には360×180の集約格子を使う。
+function initializePopulationSimulation(){
+ if(!populationValues)return false;
+ const coarse=new Float64Array(360*180);
+ for(let sy=0;sy<2160;sy++){
+  const row=Math.floor(sy/12)*360;
+  const sourceRow=sy*4320;
+  for(let sx=0;sx<4320;sx++){
+   const value=populationValues[sourceRow+sx];
+   if(value>0)coarse[row+Math.floor(sx/12)]+=value;
+  }
+ }
+ populationSimulationValues=coarse;
+ populationCapacityValues=new Float64Array(coarse.length);
+ let total=0;
+ for(let i=0;i<coarse.length;i++){
+  const value=coarse[i];
+  populationCapacityValues[i]=value>0?value*3:0;
+  total+=value;
+ }
+ populationSimulationBaseTotal=total;
+ populationSimulationTotal=total;
+ populationSimulationBirths=0;
+ populationSimulationDeaths=0;
+ populationSimulationLastYear=1500;
+ for(let y=1510;y<=year;y+=10)advancePopulationDecade(y);
+ populationSimulationLastYear=year;
+ updatePopulationSimulationStatus();
+ return true;
+}
+function advancePopulationDecade(targetYear){
+ if(!populationSimulationValues||!populationCapacityValues)return false;
+ let total=0,births=0,deaths=0;
+ for(let i=0;i<populationSimulationValues.length;i++){
+  const current=populationSimulationValues[i];
+  const capacity=populationCapacityValues[i];
+  if(!(current>0)||!(capacity>0)){total+=current;continue;}
+  const pressure=Math.min(1,current/capacity);
+  // 10年間の出生4.5%、死亡3.3%＋扶養力への圧力分。
+  // 差し引きの自然増加率は、扶養力に近づくほど小さくなる。
+  const born=current*.045;
+  const died=current*(.033+.012*pressure);
+  const next=Math.max(0,current+born-died);
+  populationSimulationValues[i]=next;
+  births+=born;
+  deaths+=died;
+  total+=next;
+ }
+ populationSimulationBirths=births;
+ populationSimulationDeaths=deaths;
+ populationSimulationTotal=total;
+ populationSimulationLastYear=targetYear;
+ updatePopulationSimulationStatus();
+}
+function updatePopulationSimulationStatus(){
+ const el=document.getElementById("populationSimulationStatus");
+ if(!el)return;
+ if(!populationSimulationValues){
+  el.textContent="人口シミュレーション：HYDE 1500年人口データ待ち";
+  return;
+ }
+ const fmt=value=>Math.round(value).toLocaleString("ja-JP");
+ const change=populationSimulationTotal-populationSimulationBaseTotal;
+ const ratio=populationSimulationBaseTotal>0?change/populationSimulationBaseTotal*100:0;
+ el.textContent="動的人口（"+populationSimulationLastYear+"年）："+fmt(populationSimulationTotal)+"人"
+  +"\n1500年比："+(ratio>=0?"+":"")+ratio.toFixed(1)+"%"
+  +"\n直近10年：出生 "+fmt(populationSimulationBirths)+" / 死亡 "+fmt(populationSimulationDeaths);
 }
 function populationDensityColor(density){
  if(!(density>0))return null;
@@ -1527,11 +1605,19 @@ async function renderPopulationRaster(){
    const geo=projection.invert([(x+.5)/qualityScale,(y+.5)/qualityScale]);if(!geo)continue;
    const lon=geo[0],lat=geo[1];
    if(lon < -180||lon > 180||lat < -89.95||lat > 89.95)continue;
-   const sx=Math.min(4319,Math.max(0,Math.floor((lon+180)*12)));
-   const sy=Math.min(2159,Math.max(0,Math.floor((90-lat)*12)));
-   const count=populationValues[sy*4320+sx];
+   let count,cellArea;
+   if(populationSimulationValues){
+    const sx=Math.min(359,Math.max(0,Math.floor(lon+180)));
+    const sy=Math.min(179,Math.max(0,Math.floor(90-lat)));
+    count=populationSimulationValues[sy*360+sx];
+    cellArea=12364*Math.max(.015,Math.cos(lat*Math.PI/180));
+   }else{
+    const sx=Math.min(4319,Math.max(0,Math.floor((lon+180)*12)));
+    const sy=Math.min(2159,Math.max(0,Math.floor((90-lat)*12)));
+    count=populationValues[sy*4320+sx];
+    cellArea=85.86*Math.max(.015,Math.cos(lat*Math.PI/180));
+   }
    if(!(count>0))continue;
-   const cellArea=85.86*Math.max(.015,Math.cos(lat*Math.PI/180));
    const color=populationDensityColor(count/cellArea);if(!color)continue;
    const di=(y*width+x)*4;
    dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];
@@ -1546,7 +1632,7 @@ async function renderPopulationRaster(){
   .attr("preserveAspectRatio","none")
   .attr("href",canvas.toDataURL("image/png"))
   .attr("pointer-events","none");
- document.getElementById("climateLegendTitle").textContent="人口密度（人/km²）";
+ document.getElementById("climateLegendTitle").textContent=populationSimulationValues?"推定人口密度（人/km²・1度格子）":"人口密度（人/km²）";
  document.getElementById("climateGradient").style.background=
   "linear-gradient(90deg,#f6deaA,#ebaA66,#da704c,#b44143,#702240)";
  document.getElementById("climateLegendLabels").textContent="低密度　　→　　高密度（対数表示）";
@@ -3273,6 +3359,10 @@ function advanceYear(){
  const speed=Number(document.getElementById("speed").value);
  year=Math.min(year+10*speed,2026);
  if(aiInitialized){if(aiEnabled){for(let y=lastAISimulatedYear+10;y<=year;y+=10)runAIDecade(y);}lastAISimulatedYear=year;}
+ if(populationSimulationValues){
+  for(let y=populationSimulationLastYear+10;y<=year;y+=10)advancePopulationDecade(y);
+  if(populationEnabled)renderPopulationRaster().catch(error=>console.error("Population simulation render failed:",error));
+ }
  updateYear();renderHistory();
 }
 
@@ -3297,6 +3387,7 @@ document.getElementById("speed").onchange=startTimer;
 // ==========================================
 updateSidebar();
 updateYear();
+updatePopulationSimulationStatus();
 // 文化圏グラデーションは地図データ取得に依存させず、起動時に必ず生成する。
 createCultureGradients();
 startTimer();
