@@ -378,7 +378,7 @@ footer{
  <div class="population-controls"><button id="hydePopulationButton" type="button">🗺 HYDE 1500年人口を読み込む</button></div>
  <input id="hydePopulationFile" type="file" accept=".bin,.f64,application/octet-stream" hidden>
  <div class="population-note">HYDE 3.3 · 1500年人口（720×360・Float64 LE）／扶養力は自然条件から算定</div>
- <div class="climate-note">CHELSA v2.1 · 1981–2010年平均（現代気候の基準値）</div>
+ <div class="climate-note">CHELSA v2.1 · 1981–2010年平年値（月別データ登録で季節変化）</div>
  <div class="climate-legend" id="climateLegend">
   <b id="climateLegendTitle">年平均気温</b>
   <div class="climate-gradient" id="climateGradient"></div>
@@ -618,6 +618,7 @@ let monthlyClimateBlobAvailable=false;
 let monthlyClimateTempPixels=null;
 let monthlyClimatePrecipPixels=null;
 let monthlyClimateLoadedMonth=0;
+let monthlyClimateLoadToken=0;
 let monthlyClimateObjectUrls=[];
   let gbluSuitabilityPixels=null;
   let riverIrrigationPixels=null;
@@ -1101,12 +1102,13 @@ checkStoredGblu();
   renderClimateRaster();climateReady=true;return true;
  }
  async function loadMonthlyClimate(targetMonth){
-  const m=Math.max(1,Math.min(12,Number(targetMonth)||1));
+  const m=Math.max(1,Math.min(12,Number(targetMonth)||1)),token=++monthlyClimateLoadToken;
   if(!monthlyClimateBlobAvailable)return false;
   if(monthlyClimateLoadedMonth===m&&monthlyClimateTempPixels&&monthlyClimatePrecipPixels)return true;
   const [tempBlob,precipBlob]=await Promise.all([getClimateBlob(climateMonthlyTempKey(m)),getClimateBlob(climateMonthlyPrecipKey(m))]);
   if(!tempBlob||!precipBlob)throw new Error(m+"月の月別気候データが見つかりません");
   const [temp,precip]=await Promise.all([climateImagePixels(tempBlob),climateImagePixels(precipBlob)]);
+  if(token!==monthlyClimateLoadToken){URL.revokeObjectURL(temp.url);URL.revokeObjectURL(precip.url);return false;}
   monthlyClimateObjectUrls.forEach(URL.revokeObjectURL);monthlyClimateObjectUrls=[temp.url,precip.url];
   monthlyClimateTempPixels=temp.data;monthlyClimatePrecipPixels=precip.data;monthlyClimateLoadedMonth=m;
   return true;
@@ -1406,10 +1408,14 @@ checkStoredGblu();
  function updateClimateLegend(){
   const title=document.getElementById("climateLegendTitle"),gradient=document.getElementById("climateGradient"),labels=document.getElementById("climateLegendLabels");
   if(climateMode==="temperature"){
-   title.textContent=monthlyClimateLoadedMonth===month?"月平均気温（"+month+"月）":"年平均気温";gradient.style.background="linear-gradient(90deg,#23438b,#3d8bbe,#b4cdaa,#efc768,#d36636,#8b2326)";
+   title.textContent=monthlyClimateLoadedMonth===month?"月平均気温（"+month+"月）":"年平均気温";
+   if(monthlyClimateLoadedMonth===month)document.getElementById("maplabel").textContent="世界地図 · 月平均気温（"+year+"年"+month+"月）";
+   gradient.style.background="linear-gradient(90deg,#23438b,#3d8bbe,#b4cdaa,#efc768,#d36636,#8b2326)";
    labels.textContent="−20℃以下　　0℃　　15℃　　30℃以上";
   }else if(climateMode==="precipitation"){
-   title.textContent=monthlyClimateLoadedMonth===month?"月降水量（"+month+"月・mm/月）":"年間降水量";gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
+   title.textContent=monthlyClimateLoadedMonth===month?"月降水量（"+month+"月・mm/月）":"年間降水量";
+   if(monthlyClimateLoadedMonth===month)document.getElementById("maplabel").textContent="世界地図 · 月降水量（"+year+"年"+month+"月）";
+   gradient.style.background="linear-gradient(90deg,#e0cd97,#c6b074,#89ae8b,#4b97a0,#266794,#224176)";
    labels.textContent=monthlyClimateLoadedMonth===month?"少雨　　→　　多雨（各月の平年値）":"少雨・乾燥　　→　　多雨・湿潤";
   }else if(climateMode==="carrying_capacity"){
     title.textContent="人口扶養力・自然条件指数（0〜100）";
