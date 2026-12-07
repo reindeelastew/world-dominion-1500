@@ -1702,7 +1702,7 @@ async function renderPopulationRaster(){
 }
 function setPopulationMode(enabled){
  if(enabled){if(climateEnabled)setClimateMode(false);if(demEnabled)setDemMode(false);if(terrainEnabled)setTerrainMode(false);}
- populationEnabled=enabled;populationGroup.style("display",enabled?"":"none");mapboxElement.classList.toggle("population-mode",enabled);
+ populationEnabled=enabled;populationGroup.attr("display",enabled?null:"none").style("display",enabled?"":"none");mapboxElement.classList.toggle("population-mode",enabled);
  const polityPaths=historyGroup.selectAll("path.polity-core");
  if(enabled){
   // 人口レイヤーを主役にし、国家の塗りを消して境界線だけを残す。
@@ -1713,7 +1713,7 @@ function setPopulationMode(enabled){
   polityPaths.filter(".player-nation").attr("stroke","#172832").attr("stroke-opacity",0.72).attr("stroke-width",0.65);
  }
  const button=document.getElementById("populationToggle");button.classList.toggle("active",enabled);
- button.textContent=enabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";
+ button.textContent=enabled?"👥 HYDE人口表示：ON（クリックでOFF）":"👥 HYDE人口表示：OFF（クリックでON）";
  if(enabled){document.getElementById("maplabel").textContent="世界地図 · 1500年人口分布";
   document.getElementById("status").textContent="人口分布："+Math.round(populationSimulationTotal).toLocaleString("ja-JP")+"人（1500年基準・暫定較正）";}
  else{populationRenderToken++;document.getElementById("maplabel").textContent="世界地図 · 1500年政治地図";}
@@ -1792,7 +1792,7 @@ document.getElementById("populationToggle").onclick=async()=>{
  if(populationSimulationValues){await renderPopulationRaster();setPopulationMode(true);return;}
  try{await initializePopulationSimulation();}
  catch(error){console.error("Environment-based population initialization failed:",error);document.getElementById("status").textContent=error.message||"地理条件から人口を推定できませんでした";}
- finally{button.disabled=false;button.textContent=populationEnabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";}
+ finally{button.disabled=false;button.textContent=populationEnabled?"👥 HYDE人口表示：ON（クリックでOFF）":"👥 HYDE人口表示：OFF（クリックでON）";}
 };
 // ==========================================
  // DEM DATA: NOAA ETOPO 2022
