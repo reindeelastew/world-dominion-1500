@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.31</title>
+<title>WORLD DOMINION 1.1.32</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.31 · World in 1500
+  Prototype 1.1.32 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1382,20 +1382,22 @@ checkStoredGblu();
    if(!climateEnabled)button.textContent=climateBlobAvailable?"☀ 気候レイヤー：OFF":"☀ 気候データを読み込む";
   }
  }
- document.getElementById("climateToggle").onclick=async()=>{
+ document.getElementById("climateToggle").onclick=()=>{
   if(climateEnabled){setClimateMode(false);return;}
-  try{
-   const temp=await getClimateBlob(CLIMATE_TEMP_KEY),precip=await getClimateBlob(CLIMATE_PRECIP_KEY);
-   if(!temp||!precip){
-    document.getElementById("status").textContent="変換ノートブックで作成した climate_data.zip を選択してください。読み込み後はこのブラウザに保存されます。";
-    document.getElementById("climateFile").click();return;
-   }
-   const button=document.getElementById("climateToggle");button.disabled=true;button.textContent="☀ 気候データを描画中…";
-   await loadClimate();setClimateMode(true);
-  }catch(error){console.error(error);document.getElementById("status").textContent=error.message||"気候データを読み込めませんでした";}
-  finally{document.getElementById("climateToggle").disabled=false;}
- };
- document.getElementById("climateFile").addEventListener("change",event=>{
+  // iOS Safariではawait後のfile input.click()がユーザー操作扱いにならない。
+  // 未登録の場合はクリックイベント内で同期的にファイル選択を開く。
+  if(!climateBlobAvailable){
+   document.getElementById("status").textContent="変換ノートブックで作成した climate_data.zip を選択してください。読み込み後はこのブラウザに保存されます。";
+   document.getElementById("climateFile").click();return;
+  }
+  const button=document.getElementById("climateToggle");button.disabled=true;button.textContent="☀ 気候データを描画中…";
+  (async()=>{
+   try{await loadClimate();setClimateMode(true);}
+   catch(error){console.error(error);document.getElementById("status").textContent=error.message||"気候データを読み込めませんでした";}
+   finally{button.disabled=false;}
+  })();
+};
+document.getElementById("climateFile").addEventListener("change",event=>{
   const file=event.target.files&&event.target.files[0];if(file)importClimateZip(file);
  });
  document.getElementById("climateMode").addEventListener("change",async event=>{
@@ -1603,7 +1605,7 @@ document.getElementById("populationToggle").onclick=async()=>{
   for(let y=0;y<outH;y++){
    if(y%8===0){if(token!==demRenderToken)return false;await new Promise(resolve=>requestAnimationFrame(resolve));}
    for(let x=0;x<outW;x++){
-    const geo=projection.invert([x+.5,y+.5]);if(!geo)continue;
+    const geo=projection.invert([(x+.5)/qualityScale,(y+.5)/qualityScale]);if(!geo)continue;
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)*10)));
