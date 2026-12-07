@@ -236,7 +236,7 @@ footer{
 .trade-hub-point{cursor:pointer;pointer-events:all}
 .trade-hub-point:hover{stroke:#fff2c6;stroke-width:2px}
 .trade-hub-dot{stroke-linejoin:round}
-.trade-hub-label{font-size:10px;font-weight:700;fill:#fff0c6;paint-order:stroke;stroke:#172832;stroke-width:3px;stroke-linejoin:round;pointer-events:none}
+.trade-hub-label{font-size:14px;font-weight:800;fill:#fff0c6;paint-order:stroke;stroke:#172832;stroke-width:4.5px;stroke-linejoin:round;pointer-events:none}
 .region-area{
  fill:#8ea9b1;fill-opacity:.13;
  stroke:#b5d0d7;stroke-width:1.2;
@@ -2689,7 +2689,7 @@ function updateScreenMarkers(transform){
  if(showTrade){
   tradeHubs.forEach(d=>{
    const point=transform.apply(projection([d.lon,d.lat]));
-   labelData.push({type:"trade-hub",data:d,x:point[0],y:point[1],fontSize:10,offset:12,anchor:"start",priority:0});
+   labelData.push({type:"trade-hub",data:d,x:point[0],y:point[1],fontSize:14,offset:16,anchor:"start",priority:-1});
   });
  }
 
