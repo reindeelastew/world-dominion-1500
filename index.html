@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.36</title>
+<title>WORLD DOMINION 1.1.37</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.36 · World in 1500
+  Prototype 1.1.37 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1467,8 +1467,9 @@ async function initializePopulationSimulation(){
  try{
   document.getElementById("status").textContent="人口推定用の気候・標高・地形データを準備中…";
   await prepareAgricultureInputs();
-  // 河川ラスタの全面生成は負荷が大きいため、初回人口推定では省略する。
-  // 既に河川補正ラスタがあれば carryingCapacityAt() が利用する。
+  // 大河川・主要河川の近傍を人口集積に反映する。取得に失敗した場合も推定自体は続行。
+  try{await prepareRiverIrrigationRaster();}
+  catch(error){console.warn("河川人口補正を利用できません。河川補正なしで推定します:",error);}
   const cellCount=720*360,capacities=new Float64Array(cellCount),weights=new Float64Array(cellCount);
   let weightTotal=0,validCells=0;
   for(let sy=0;sy<360;sy++){
@@ -1481,10 +1482,14 @@ async function initializePopulationSimulation(){
     const rasterIndex=(climateY*3600+climateX)*4;
     const temp=climateTemperatureAt(rasterIndex),precip=climatePrecipitationAt(rasterIndex);
     const score=carryingCapacityAt(climateX,climateY,temp,precip,lat);
-    if(score===null||score<=0)continue;
-    const suitability=score/100,i=sy*720+sx;
-    capacities[i]=area*Math.pow(suitability,1.5)*100;
-    const weight=area*Math.pow(suitability,2);weights[i]=weight;weightTotal+=weight;validCells++;
+    const crop=agricultureSuitabilityAt(climateX,climateY,temp,precip,lat);
+    if(score===null||crop===null||score<=0||crop<=0)continue;
+    // 農業適性を主軸にし、扶養力・河川・水資源を補助評価。
+    // 旧来の二乗配分では人口が広域に薄く拡散したため、適地への集中度を高める。
+    const suitability=(score*.35+crop*.65)/100,i=sy*720+sx;
+    capacities[i]=area*Math.pow(score/100,1.5)*100;
+    const weight=area*Math.pow(suitability,5.5);
+    weights[i]=weight;weightTotal+=weight;validCells++;
    }
   }
   if(!(weightTotal>0)||!validCells)throw new Error("有効な陸地セルを計算できません。気候・標高・GBLUデータを確認してください。");
