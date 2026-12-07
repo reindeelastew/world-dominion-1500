@@ -198,7 +198,7 @@ footer{
  background:#182936;border-top:1px solid var(--line);
  display:flex;align-items:center;gap:12px;padding:0 18px;
 }
-#year{color:var(--gold);font-weight:800;font-size:20px;min-width:125px}
+#year{color:var(--gold);font-weight:800;font-size:17px;min-width:145px}
 #speed{width:auto}
 .founding-mode #world{cursor:crosshair}
 .founding-modal{position:fixed;inset:0;z-index:1000;background:#07131dcc;display:flex;align-items:center;justify-content:center;padding:18px}
@@ -275,7 +275,7 @@ footer{
  :root{--left-open-width:110px;--right-open-width:185px}
  header>div:nth-child(2){display:none}
  footer{gap:5px;padding:0 7px}
- #year{min-width:95px;font-size:17px}
+ #year{min-width:125px;font-size:14px}
  .sidebar-toggle{top:10px}
 }
 </style>
@@ -285,7 +285,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.41 · World in 1500
+  Prototype 1.1.42 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -439,13 +439,13 @@ footer{
 
 <footer>
  <button id="pause" style="width:43px">▶</button>
- <button id="next" style="width:85px">＋10年</button>
- <span id="year">1500年</span>
+ <button id="next" style="width:85px">＋1日</button>
+ <span id="year">1500年1月1日</span>
  <select id="speed">
-  <option value="1">速度 ×1</option>
-  <option value="2">速度 ×2</option>
-  <option value="5">速度 ×5</option>
-  <option value="10">速度 ×10</option>
+  <option value="1">1日/秒</option>
+  <option value="5">5日/秒</option>
+  <option value="20">20日/秒</option>
+  <option value="100">100日/秒</option>
  </select>
 </footer>
 
@@ -3505,47 +3505,82 @@ document.getElementById("minus").onclick=()=>{
 };
 
 // ==========================================
-// 17. TIME SYSTEM
+// 17. CONTINUOUS TIME SYSTEM
 // ==========================================
 let year=1500;
+let month=1;
+let day=1;
 let paused=true;
 let timer=null;
+let timeDayAccumulator=0;
+const MAX_GAME_YEAR=2026;
 
+function isLeapYear(y){
+ return y%4===0&&(y%100!==0||y%400===0);
+}
+function daysInMonth(y,m){
+ return [31,isLeapYear(y)?29:28,31,30,31,30,31,31,30,31,30,31][m-1]||30;
+}
+function gameDateLabel(){
+ return yearLabel()+" "+month+"月"+day+"日";
+}
 function updateYear(){
- const label=yearLabel();
+ const label=gameDateLabel();
  document.getElementById("year").textContent=label;
  document.getElementById("date").textContent=label;
- document.getElementById("selectedYear").textContent=label;
+ document.getElementById("selectedYear").textContent=yearLabel();
 }
-
-function advanceYear(){
- if(year>=2026)return;
- const speed=Number(document.getElementById("speed").value);
- year=Math.min(year+10*speed,2026);
- if(aiInitialized){if(aiEnabled){for(let y=lastAISimulatedYear+10;y<=year;y+=10)runAIDecade(y);}lastAISimulatedYear=year;}
- if(populationSimulationValues){
-  for(let y=populationSimulationLastYear+10;y<=year;y+=10)advancePopulationDecade(y);
-  if(populationSimulationLastYear<year)advancePopulationDecade(year);
+function onGameDecade(yearBoundary){
+ if(aiInitialized&&yearBoundary>lastAISimulatedYear){
+  if(aiEnabled)runAIDecade(yearBoundary);
+  lastAISimulatedYear=yearBoundary;
+ }
+ if(populationSimulationValues&&yearBoundary>populationSimulationLastYear){
+  advancePopulationDecade(yearBoundary);
   if(populationEnabled)renderPopulationRaster().catch(error=>console.error("Population simulation render failed:",error));
  }
- updateYear();renderHistory();
  updateGameModeUI();
 }
-
-document.getElementById("next").onclick=advanceYear;
-
+function advanceOneGameDay(){
+ if(year>=MAX_GAME_YEAR&&month===12&&day===31)return false;
+ day++;
+ if(day>daysInMonth(year,month)){
+  day=1;month++;
+  if(month>12){
+   month=1;year++;
+   if(year%10===0)onGameDecade(year);
+   renderHistory();
+  }
+ }
+ updateYear();
+ return true;
+}
+function advanceGameDays(count){
+ const amount=Math.max(0,Math.floor(count));
+ for(let i=0;i<amount;i++)if(!advanceOneGameDay())break;
+}
+function advanceDay(){
+ advanceGameDays(1);
+}
+document.getElementById("next").onclick=advanceDay;
 function startTimer(){
  clearInterval(timer);
+ timeDayAccumulator=0;
  timer=setInterval(()=>{
-  if(!paused)advanceYear();
- },1000);
+  if(paused)return;
+  const daysPerSecond=Number(document.getElementById("speed").value)||1;
+  timeDayAccumulator+=daysPerSecond*.25;
+  const wholeDays=Math.floor(timeDayAccumulator);
+  if(wholeDays>0){
+   timeDayAccumulator-=wholeDays;
+   advanceGameDays(wholeDays);
+  }
+ },250);
 }
-
 document.getElementById("pause").onclick=()=>{
  paused=!paused;
  document.getElementById("pause").textContent=paused?"▶":"Ⅱ";
 };
-
 document.getElementById("speed").onchange=startTimer;
 
 // ==========================================
