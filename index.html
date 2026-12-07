@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.37</title>
+<title>WORLD DOMINION 1.1.38</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.37 · World in 1500
+  Prototype 1.1.38 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -347,7 +347,9 @@ footer{
  <div class="river-controls"><button id="riverToggle" type="button">🌊 大河川：OFF</button><button id="riverNamesToggle" class="active" type="button">🏷 河川名：ON</button></div>
  <div class="river-note">Natural Earth 5.0.0 · 主要河川と湖内の河道中心線</div>
  <div class="population-controls"><button id="populationToggle" type="button">👥 自然条件から人口を推定</button></div>
- <div class="population-note">CHELSA気候・ETOPO標高・GBLU地形・河川から推定（0.5°格子）</div>
+ <div class="population-controls"><button id="hydePopulationButton" type="button">🗺 HYDE 1500年人口を読み込む</button></div>
+ <input id="hydePopulationFile" type="file" accept=".bin,.f64,application/octet-stream" hidden>
+ <div class="population-note">HYDE 3.3 · 1500年人口（720×360・Float64 LE）／扶養力は自然条件から算定</div>
  <div class="climate-note">CHELSA v2.1 · 1981–2010年平均（現代気候の基準値）</div>
  <div class="climate-legend" id="climateLegend">
   <b id="climateLegendTitle">年平均気温</b>
@@ -1583,6 +1585,74 @@ function setPopulationMode(enabled){
   document.getElementById("status").textContent="地理条件に基づく人口推定："+Math.round(populationSimulationTotal).toLocaleString("ja-JP")+"人（1500年基準・暫定較正）";}
  else{populationRenderToken++;document.getElementById("maplabel").textContent="世界地図 · 1500年政治地図";}
 }
+// HYDE 3.3 1500年人口データの取り込み
+// 形式：720×360、北端→南端・西端→東端、セル人口数、Float64 little-endian、ヘッダーなし。
+const HYDE_POPULATION_CELLS=720*360;
+const HYDE_POPULATION_BYTES=HYDE_POPULATION_CELLS*8;
+document.getElementById("hydePopulationButton").onclick=()=>{
+ const picker=document.getElementById("hydePopulationFile");
+ picker.value="";picker.click();
+};
+document.getElementById("hydePopulationFile").onchange=async event=>{
+ const file=event.target.files&&event.target.files[0];if(!file)return;
+ const button=document.getElementById("hydePopulationButton");
+ button.disabled=true;
+ try{
+  if(file.size!==HYDE_POPULATION_BYTES){
+   throw new Error("HYDEデータのサイズが不正です。720×360のFloat64 little-endian（2,073,600 bytes）が必要です。");
+  }
+  document.getElementById("status").textContent="HYDE人口データを読み込み中…";
+  const buffer=await file.arrayBuffer(),view=new DataView(buffer),populations=new Float64Array(HYDE_POPULATION_CELLS);
+  let total=0,positive=0;
+  for(let i=0;i<HYDE_POPULATION_CELLS;i++){
+   const value=view.getFloat64(i*8,true);
+   if(!Number.isFinite(value)||value<0)throw new Error("人口データに負数または不正な値があります（セル "+i+"）。");
+   populations[i]=value;total+=value;if(value>0)positive++;
+  }
+  if(!(total>0)||!Number.isFinite(total))throw new Error("人口データの合計が0、または数値範囲外です。");
+  document.getElementById("status").textContent="人口扶養力を準備中…";
+  let capacities=new Float64Array(HYDE_POPULATION_CELLS),capacityReady=false,capacityWarning="";
+  try{
+   await prepareAgricultureInputs();
+   try{await prepareRiverIrrigationRaster();}
+   catch(error){console.warn("河川補正なしで扶養力を計算します:",error);}
+   for(let sy=0;sy<360;sy++){
+    if(sy%4===0){document.getElementById("status").textContent="人口扶養力を計算中… "+Math.round(sy/360*100)+"%";await new Promise(resolve=>requestAnimationFrame(resolve));}
+    const lat=89.75-sy*.5;if(lat>85||lat< -85)continue;
+    const climateY=Math.min(1699,Math.max(0,Math.floor((85-lat)*10)));
+    const area=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
+    for(let sx=0;sx<720;sx++){
+     const lon=-179.75+sx*.5,climateX=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
+     const rasterIndex=(climateY*3600+climateX)*4;
+     const temp=climateTemperatureAt(rasterIndex),precip=climatePrecipitationAt(rasterIndex);
+     const score=carryingCapacityAt(climateX,climateY,temp,precip,lat);
+     if(score===null||score<=0)continue;
+     capacities[sy*720+sx]=area*Math.pow(score/100,1.5)*100;
+    }
+   }
+   capacityReady=true;
+  }catch(error){
+   capacityWarning="自然条件データが不足しているため、扶養力は未設定です。人口分布の表示は可能ですが、人口増減の環境制約は有効になりません。";
+   console.warn("HYDE人口は読み込みましたが、扶養力を準備できません:",error);
+  }
+  populationSimulationValues=populations;
+  populationCapacityValues=capacities;
+  populationSimulationBaseTotal=total;populationSimulationTotal=total;
+  populationSimulationBirths=0;populationSimulationDeaths=0;
+  populationSimulationLastYear=1500;populationSimulationHasAdvanced=false;
+  for(let y=1510;y<=year;y+=10)advancePopulationDecade(y);
+  if(populationSimulationLastYear<year)advancePopulationDecade(year);
+  populationSimulationLastYear=year;updatePopulationSimulationStatus();
+  await renderPopulationRaster();setPopulationMode(true);
+  const message="HYDE 3.3の1500年人口を読み込みました："+Math.round(total).toLocaleString("ja-JP")+"人（有効セル "+positive.toLocaleString("ja-JP")+"）";
+  document.getElementById("status").textContent=capacityReady?message+"。自然条件の人口扶養力も有効です。":message+"。"+capacityWarning;
+ }catch(error){
+  console.error("HYDE population import failed:",error);
+  document.getElementById("status").textContent=error.message||"HYDE人口データを読み込めませんでした。";
+ }finally{
+  button.disabled=false;
+ }
+};
 document.getElementById("populationToggle").onclick=async()=>{
  if(populationEnabled){setPopulationMode(false);return;}
  const button=document.getElementById("populationToggle");
