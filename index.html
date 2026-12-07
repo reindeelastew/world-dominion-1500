@@ -1541,12 +1541,15 @@ function initializePopulationSimulation(){
  populationSimulationLastYear=1500;
  populationSimulationHasAdvanced=false;
  for(let y=1510;y<=year;y+=10)advancePopulationDecade(y);
+ if(populationSimulationLastYear<year)advancePopulationDecade(year);
  populationSimulationLastYear=year;
  updatePopulationSimulationStatus();
  return true;
 }
 function advancePopulationDecade(targetYear){
  if(!populationSimulationValues||!populationCapacityValues)return false;
+ const years=Math.min(10,Math.max(0,targetYear-populationSimulationLastYear));
+ const periodScale=years/10;
  let total=0,births=0,deaths=0;
  for(let i=0;i<populationSimulationValues.length;i++){
   const current=populationSimulationValues[i];
@@ -1555,8 +1558,8 @@ function advancePopulationDecade(targetYear){
   const pressure=Math.min(1,current/capacity);
   // 10年間の出生4.5%、死亡3.3%＋扶養力への圧力分。
   // 差し引きの自然増加率は、扶養力に近づくほど小さくなる。
-  const born=current*.045;
-  const died=current*(.033+.012*pressure);
+  const born=current*.045*periodScale;
+  const died=current*(.033+.012*pressure)*periodScale;
   const next=Math.max(0,current+born-died);
   populationSimulationValues[i]=next;
   births+=born;
@@ -3364,6 +3367,7 @@ function advanceYear(){
  if(aiInitialized){if(aiEnabled){for(let y=lastAISimulatedYear+10;y<=year;y+=10)runAIDecade(y);}lastAISimulatedYear=year;}
  if(populationSimulationValues){
   for(let y=populationSimulationLastYear+10;y<=year;y+=10)advancePopulationDecade(y);
+  if(populationSimulationLastYear<year)advancePopulationDecade(year);
   if(populationEnabled)renderPopulationRaster().catch(error=>console.error("Population simulation render failed:",error));
  }
  updateYear();renderHistory();
