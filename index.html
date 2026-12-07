@@ -2380,6 +2380,8 @@ function runAIDecade(y){
  if(!aiEnabled||!aiInitialized)return;
  const decisions=[];
  worldPolities1500.forEach(p=>{
+  // The currently selected historical polity is player-controlled, not AI-controlled.
+  if(p.id===playerNationId)return;
   if(playerNations.some(n=>n.name===p.name||n.id===p.id))return;
   const s=aiStates[p.id];if(!s)return;
   const a=chooseAIAction(s,y),before=s.stats[a.stat],gain=a.id==="stability"&&before<35?7:4;
