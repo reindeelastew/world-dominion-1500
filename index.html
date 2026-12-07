@@ -346,7 +346,7 @@ footer{
  <div class="dem-note">NOAA ETOPO 2022 · 標高・海底地形（0.1°集約）</div>
  <div class="river-controls"><button id="riverToggle" type="button">🌊 大河川：OFF</button><button id="riverNamesToggle" class="active" type="button">🏷 河川名：ON</button></div>
  <div class="river-note">Natural Earth 5.0.0 · 主要河川と湖内の河道中心線</div>
- <div class="population-controls"><button id="populationToggle" type="button">👥 自然条件から人口を推定</button></div>
+ <div class="population-controls"><button id="populationToggle" type="button">👥 人口分布を表示</button></div>
  <div class="population-controls"><button id="hydePopulationButton" type="button">🗺 HYDE 1500年人口を読み込む</button></div>
  <input id="hydePopulationFile" type="file" accept=".bin,.f64,application/octet-stream" hidden>
  <div class="population-note">HYDE 3.3 · 1500年人口（720×360・Float64 LE）／扶養力は自然条件から算定</div>
@@ -1507,7 +1507,7 @@ async function initializePopulationSimulation(){
   await renderPopulationRaster();setPopulationMode(true);
   document.getElementById("status").textContent="自然条件から1500年の初期人口を推定しました（全球約"+Math.round(total/1000000)+"百万人・暫定較正）";
   return true;
- }finally{button.disabled=false;button.textContent=populationEnabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";}
+ }finally{button.disabled=false;button.textContent=populationEnabled?"👥 人口分布：ON":"👥 自然条件から人口を推定";}
 }
 function advancePopulationDecade(targetYear){
  if(!populationSimulationValues||!populationCapacityValues)return false;
@@ -1581,8 +1581,8 @@ function setPopulationMode(enabled){
  }
  const button=document.getElementById("populationToggle");button.classList.toggle("active",enabled);
  button.textContent=enabled?"👥 推定人口：ON":"👥 自然条件から人口を推定";
- if(enabled){document.getElementById("maplabel").textContent="世界地図 · 自然条件から推定した人口分布";
-  document.getElementById("status").textContent="地理条件に基づく人口推定："+Math.round(populationSimulationTotal).toLocaleString("ja-JP")+"人（1500年基準・暫定較正）";}
+ if(enabled){document.getElementById("maplabel").textContent="世界地図 · 1500年人口分布";
+  document.getElementById("status").textContent="人口分布："+Math.round(populationSimulationTotal).toLocaleString("ja-JP")+"人（1500年基準・暫定較正）";}
  else{populationRenderToken++;document.getElementById("maplabel").textContent="世界地図 · 1500年政治地図";}
 }
 // HYDE 3.3 1500年人口データの取り込み
