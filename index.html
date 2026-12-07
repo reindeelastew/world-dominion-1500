@@ -1881,14 +1881,15 @@ document.getElementById("populationToggle").onclick=async()=>{
       const dy=(south-north)/22264;
       slope=Math.atan(Math.sqrt(dx*dx+dy*dy))*180/Math.PI;
      }
-     const elevationPenalty=elevation<=800?0:elevation<=2000?(elevation-800)*0.018: elevation<=3500?21.6+(elevation-2000)*0.035:Math.min(90,74.1+(elevation-3500)*0.012);
-     const slopePenalty=slope<=4?0:slope<=12?(slope-4)*3:slope<=25?24+(slope-12)*4:Math.min(95,76+(slope-25)*1.2);
-     const terrainPenalty=terrainCode<=5?0:terrainCode<=8?8:terrainCode<=11?18:terrainCode<=14?32:terrainCode<=17?48:terrainCode<=20?68:82;
-     const reliefPenalty=elevationPenalty*.35+slopePenalty*.40+terrainPenalty*.25;
+     // 高地は徒歩・荷駄・家畜の移動に大きな負担がかかるため、標高ペナルティを強化。
+     const elevationPenalty=elevation<=500?0:elevation<=1000?(elevation-500)*.02:elevation<=1500?10+(elevation-1000)*.03:elevation<=2000?25+(elevation-1500)*.034:elevation<=2500?42+(elevation-2000)*.032:elevation<=3000?58+(elevation-2500)*.028:elevation<=3500?72+(elevation-3000)*.024:elevation<=4000?84+(elevation-3500)*.016:Math.min(100,92+(elevation-4000)*.004);
+     const slopePenalty=slope<=2?0:slope<=6?(slope-2)*5:slope<=12?20+(slope-6)*6:slope<=20?56+(slope-12)*4:slope<=30?88+(slope-20)*1.1:Math.min(100,99+(slope-30)*.08);
+     const terrainPenalty=terrainCode<=5?0:terrainCode<=8?12:terrainCode<=11?25:terrainCode<=14?42:terrainCode<=17?62:terrainCode<=20?82:95;
+     const reliefPenalty=elevationPenalty*.55+slopePenalty*.30+terrainPenalty*.15;
      const climatePenalty=thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45;
      const vegetationFriction=vegetationPenalty[vegetation]??30;
      const wetnessPenalty=annualRain<=2800?0:annualRain<=4000?(annualRain-2800)*.025:Math.min(45,30+(annualRain-4000)*.01);
-     const totalPenalty=reliefPenalty*.40+climatePenalty*.20+vegetationFriction*.30+wetnessPenalty*.10;
+     const totalPenalty=reliefPenalty*.60+climatePenalty*.15+vegetationFriction*.20+wetnessPenalty*.05;
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty)));
      valid[index]=1;
     }
