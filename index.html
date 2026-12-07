@@ -2586,12 +2586,13 @@ function getLabelRect(x,y,text,fontSize,anchor){
 }
 
 function findLabelPosition(x,y,text,fontSize,preferredAnchor,offset){
+ // 地点を示す点と名前が重ならないよう、点そのものを基準にした配置は使わない。
+ // まず左右、次に上下、最後に斜め方向を試し、空いている場所へ置く。
  const directions=[
-  {dx:0,dy:0,anchor:preferredAnchor},
-  {dx:0,dy:-offset,anchor:"middle"},
-  {dx:0,dy:offset,anchor:"middle"},
   {dx:offset,dy:0,anchor:"start"},
   {dx:-offset,dy:0,anchor:"end"},
+  {dx:0,dy:-offset,anchor:"middle"},
+  {dx:0,dy:offset,anchor:"middle"},
   {dx:offset,dy:-offset,anchor:"start"},
   {dx:-offset,dy:-offset,anchor:"end"},
   {dx:offset,dy:offset,anchor:"start"},
