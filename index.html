@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.47</title>
+<title>WORLD DOMINION 1.1.48</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -290,7 +290,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.47 · World in 1500
+  Prototype 1.1.48 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1833,7 +1833,8 @@ document.getElementById("populationToggle").onclick=async()=>{
   button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
   try{
    await prepareAgricultureInputs();
-   const gridW=360,gridH=170,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
+   // 0.25度格子（約28km・赤道付近）。元の0.1度気候/DEMデータを集約する。
+   const gridW=1440,gridH=680,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
    const vegetationPenalty=[60,45,30,5,15,10,5,18,55,35,22,25,18,32,65,50,70,38];
    const sampleElevation=(sx,sy)=>{
     sx=(sx+3600)%3600;sy=Math.max(0,Math.min(1699,sy));
@@ -1857,9 +1858,9 @@ document.getElementById("populationToggle").onclick=async()=>{
     return Math.min(65,25+(p-3200)*0.025);
    };
    for(let gy=0;gy<gridH;gy++){
-    if(gy%5===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+    if(gy%2===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     for(let gx=0;gx<gridW;gx++){
-     const sx=gx*10+5,sy=gy*10+5,index=gy*gridW+gx,gi=(sy*3600+sx)*4;
+     const sx=Math.min(3599,Math.floor((gx+.5)*2.5)),sy=Math.min(1699,Math.floor((gy+.5)*2.5)),index=gy*gridW+gx,gi=(sy*3600+sx)*4;
      if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)continue;
      const elevation=sampleElevation(sx,sy);
      if(elevation===null)continue;
@@ -1893,7 +1894,7 @@ document.getElementById("populationToggle").onclick=async()=>{
     }
    }
    // DEM/気候レイヤーと同じ逆投影方式で、各画面ピクセルを元の経緯度へ戻す。
-   const qualityScale=renderQualityScale();
+   const qualityScale=renderQualityScale()*2;
    const outW=Math.max(1,Math.floor(width*qualityScale));
    const outH=Math.max(1,Math.floor(height*qualityScale));
    const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
@@ -1906,12 +1907,12 @@ document.getElementById("populationToggle").onclick=async()=>{
      if(!geo)continue;
      const lon=geo[0],lat=geo[1];
      if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
-     const gx=Math.min(gridW-1,Math.max(0,Math.floor(lon+180)));
-     const gy=Math.min(gridH-1,Math.max(0,Math.floor(85-lat)));
+     const gx=Math.min(gridW-1,Math.max(0,Math.floor((lon+180)*4)));
+     const gy=Math.min(gridH-1,Math.max(0,Math.floor((85-lat)*4)));
      const index=gy*gridW+gx;
      if(!valid[index])continue;
      const color=palette(scores[index]),di=(y*outW+x)*4;
-     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=166;
+     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;
     }
    }
    ctx.putImageData(image,0,0);
