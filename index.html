@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.33</title>
+<title>WORLD DOMINION 1.1.34</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -266,7 +266,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.33 · World in 1500
+  Prototype 1.1.34 · World in 1500
  </div>
  <div id="date">西暦1500年</div>
 </header>
@@ -1526,7 +1526,7 @@ function updatePopulationSimulationStatus(){
 }
 function populationDensityColor(density){
  if(!(density>0))return null;
- const t=Math.max(0,Math.min(1,Math.log10(1+density)/3.25)),stops=[[246,222,170],[235,170,102],[218,112,76],[180,65,67],[112,34,64]];
+ const t=Math.max(0,Math.min(1,Math.log10(1+density)/2.7)),stops=[[35,65,130],[22,132,166],[42,164,120],[230,198,62],[232,112,45],[166,38,64]];
  const scaled=t*(stops.length-1),index=Math.min(stops.length-2,Math.floor(scaled)),f=scaled-index;
  return stops[index].map((v,i)=>Math.round(v+(stops[index+1][i]-v)*f));
 }
@@ -1543,7 +1543,7 @@ async function renderPopulationRaster(){
    const count=populationSimulationValues[sy*720+sx],cellArea=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
    if(!(count>0))continue;const color=populationDensityColor(count/cellArea);if(!color)continue;
    const di=(y*width+x)*4;dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];
-   dst[di+3]=Math.round(105+Math.min(125,Math.log10(1+count/cellArea)*38));
+   dst[di+3]=Math.round(205+Math.min(50,Math.log10(1+count/cellArea)*18));
   }
  }
  if(token!==populationRenderToken)return false;
@@ -1551,7 +1551,7 @@ async function renderPopulationRaster(){
  populationGroup.append("image").attr("class","population-raster").attr("x",0).attr("y",0).attr("width",width).attr("height",height)
   .attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
  document.getElementById("climateLegendTitle").textContent="推定人口密度（人/km²・0.5度格子）";
- document.getElementById("climateGradient").style.background="linear-gradient(90deg,#f6deaA,#ebaA66,#da704c,#b44143,#702240)";
+ document.getElementById("climateGradient").style.background="linear-gradient(90deg,#234182,#1684a6,#2aa478,#e6c63e,#e8702d,#a62640)";
  document.getElementById("climateLegendLabels").textContent="低密度　　→　　高密度（対数表示）";return true;
 }
 function setPopulationMode(enabled){
