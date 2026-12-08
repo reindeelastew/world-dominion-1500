@@ -827,6 +827,7 @@ async function saveGbluBlob(blob){
   store.put(blob,GBLU_KEY);
   store.put(GBLU_META_VALUE,GBLU_META_KEY);
   store.delete(LAND_TRAVEL_CACHE_KEY);
+  store.delete(GBLU_ANALYSIS_KEY);store.delete(GBLU_ANALYSIS_META_KEY);
   tx.oncomplete=()=>{db.close();resolve(true);};
   tx.onerror=()=>{db.close();reject(tx.error||new Error("地形データを保存できません"));};
  });
@@ -1083,7 +1084,7 @@ async function importGbluZip(file){
   status.textContent="ブラウザ内の保存領域に地形データを保存しています…";
   await saveGbluBlob(pngBlob);
   terrainBlobAvailable=true;
-  terrainReady=false;
+  terrainReady=false;gbluSuitabilityPixels=null;
   terrainGroup.selectAll("*").remove();
   status.textContent=
    "GBLU v1.1を保存しました（14,400×6,800・0.025度）。「GBLU地形：OFF」を押すと地図への描画を開始します。";
@@ -2306,7 +2307,8 @@ async function calculateLandTravelCost(){
      valid[index]=1;
     }
    }
-   await saveLandTravelCostCache({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid});
+   try{await saveLandTravelCostCache({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid});}
+   catch(cacheError){console.warn("陸上通行コストのキャッシュ保存をスキップしました:",cacheError);}
    }
    // DEM/気候レイヤーと同じ逆投影方式で、各画面ピクセルを元の経緯度へ戻す。
    const qualityScale=renderQualityScale()*2;
