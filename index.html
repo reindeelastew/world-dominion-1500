@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.66</title>
+<title>WORLD DOMINION 1.1.67</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.66 · World in 1500
+  Prototype 1.1.67 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1866,8 +1866,8 @@ document.getElementById("populationToggle").onclick=async()=>{
  const HISTORICAL_OASIS_NODES=[
   {id:"siwa",region:"sahara",lon:25.52,lat:29.20},{id:"bahariya",region:"sahara",lon:28.35,lat:28.90},
   {id:"farafra",region:"sahara",lon:27.06,lat:27.06},{id:"dakhla",region:"sahara",lon:28.50,lat:25.50},
-  {id:"kharga",region:"sahara",lon:30.55,lat:25.44},{id:"jaghbub",region:"sahara",lon:23.30,lat:24.18},
-  {id:"kufra",region:"sahara",lon:24.50,lat:29.75},{id:"awjila",region:"sahara",lon:21.29,lat:29.14},
+  {id:"kharga",region:"sahara",lon:30.55,lat:25.44},{id:"jaghbub",region:"sahara",lon:24.95,lat:29.75},
+  {id:"kufra",region:"sahara",lon:23.30,lat:24.18},{id:"awjila",region:"sahara",lon:21.29,lat:29.14},
   {id:"ghadames",region:"sahara",lon:9.50,lat:30.13},{id:"gatrun",region:"sahara",lon:10.17,lat:24.96},
   {id:"fezzan",region:"sahara",lon:13.92,lat:25.92},{id:"tassili",region:"sahara",lon:4.20,lat:31.28},
   {id:"tamanrasset",region:"sahara",lon:-0.28,lat:27.87},{id:"bilma",region:"sahara",lon:7.99,lat:16.97},
@@ -1913,7 +1913,7 @@ document.getElementById("populationToggle").onclick=async()=>{
     waterDistance[y*gridW+x]=0;
    }
    const waterCorridorInfluence=new Uint8Array(gridSize);
-   const regionMaxGap={sahara:420,hexicorridor:260,tarim_north:230,tarim_south:220,transoxiana:250};
+   const regionMaxGap={sahara:560,hexicorridor:300,tarim_north:260,tarim_south:250,transoxiana:280};
    const oasisDistanceKm=(a,b)=>{
     const lat1=a.lat*Math.PI/180,lat2=b.lat*Math.PI/180,dLat=lat2-lat1;
     let dLon=(b.lon-a.lon)*Math.PI/180;if(dLon>Math.PI)dLon-=2*Math.PI;if(dLon< -Math.PI)dLon+=2*Math.PI;
@@ -1924,24 +1924,22 @@ document.getElementById("populationToggle").onclick=async()=>{
    const edgeCandidates=new Map();
    for(const node of HISTORICAL_OASIS_NODES){
     const nearby=HISTORICAL_OASIS_NODES.filter(other=>other!==node&&other.region===node.region)
-     .map(other=>({other,d:oasisDistanceKm(node,other)})).sort((a,b)=>a.d-b.d).slice(0,2);
+     .map(other=>({other,d:oasisDistanceKm(node,other)})).sort((a,b)=>a.d-b.d).slice(0,3);
     for(const item of nearby)if(item.d<=(regionMaxGap[node.region]||180))edgeCandidates.set(edgeKey(node,item.other),[node,item.other,item.d]);
    }
    const edgeIsPassable=(a,b)=>{
-    const d=oasisDistanceKm(a,b),samples=Math.max(2,Math.ceil(d/12));
-    let elevationSum=0,highCount=0,blocked=0;
+    // 欠損値やGBLUの分類コードだけで接続を拒否しない。極端に高い連続障壁だけを除外。
+    const d=oasisDistanceKm(a,b),samples=Math.max(3,Math.ceil(d/10));
+    let valid=0,extremeHigh=0;
     for(let n=0;n<=samples;n++){
      const t=n/samples,lat=a.lat+(b.lat-a.lat)*t;
      let lon=a.lon+(b.lon-a.lon)*t;if(lon>180)lon-=360;if(lon< -180)lon+=360;
      const sx=Math.max(0,Math.min(3599,Math.floor((lon+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-lat)*10)));
-     const elev=demElevationAt(sx,sy),code=gbluSuitabilityPixels?gbluSuitabilityPixels[(sy*3600+sx)*4]:0;
-     if(elev===null||code===0){blocked++;continue;}
-     elevationSum+=elev;if(elev>3800)highCount++;
-     if(elev>5200)blocked++;
+     const elev=demElevationAt(sx,sy);
+     if(elev===null)continue;
+     valid++;if(elev>5200)extremeHigh++;
     }
-    const validSamples=samples+1-blocked;
-    if(validSamples<(samples+1)*.65||highCount>Math.max(2,(samples+1)*.28))return false;
-    return validSamples>0&&elevationSum/validSamples<3600;
+    return valid===0||extremeHigh<Math.max(2,(samples+1)*.22);
    };
    const markWaterCorridor=(a,b)=>{
     let dLon=b.lon-a.lon;if(dLon>180)dLon-=360;if(dLon< -180)dLon+=360;
@@ -1949,13 +1947,13 @@ document.getElementById("populationToggle").onclick=async()=>{
     const steps=Math.max(1,Math.ceil(approxKm/5));
     for(let n=0;n<=steps;n++){
      const t=n/steps,lon=a.lon+dLon*t,lat=a.lat+(b.lat-a.lat)*t,cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
-     for(let oy=-4;oy<=4;oy++)for(let ox=-4;ox<=4;ox++){
+     for(let oy=-8;oy<=8;oy++)for(let ox=-8;ox<=8;ox++){
       const gx=(cx+ox+3600)%3600,gy=cy+oy;if(gy<0||gy>=1700)continue;
       const cellLon=(gx+.5)/10-180,cellLat=85-(gy+.5)/10;
       let dx=cellLon-lon;if(dx>180)dx-=360;if(dx< -180)dx+=360;
       const km=Math.hypot(dx*111.2*Math.cos(lat*Math.PI/180),(cellLat-lat)*111.2);
-      if(km>48)continue;
-      const t= Math.max(0,1-km/48),influence=Math.round(255*t*t*(3-2*t)),idx=gy*gridW+gx;
+      if(km>88)continue;
+      const t= Math.max(0,1-km/88),influence=Math.round(255*t*t*(3-2*t)),idx=gy*gridW+gx;
       if(influence>waterCorridorInfluence[idx])waterCorridorInfluence[idx]=influence;
      }
     }
@@ -2108,11 +2106,11 @@ document.getElementById("populationToggle").onclick=async()=>{
      const rawDryStretchPenalty=dryness*76*Math.pow(dryStretchT,1.8);
      // オアシス間の連続回廊上では、拠点間を補給しながら進めるため無補給ペナルティを大幅に軽減。
      const networkInfluence=(waterCorridorInfluence[index]||0)/255;
-     const dryStretchPenalty=rawDryStretchPenalty*(1-.82*networkInfluence);
+     const dryStretchPenalty=rawDryStretchPenalty*(1-.96*networkInfluence);
      const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/120);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
      const localWaterBonus=8*waterInfluence*Math.min(1,dryness+.25);
-     const networkBonus=14*networkInfluence*Math.min(1,dryness+.2);
+     const networkBonus=24*networkInfluence*Math.min(1,dryness+.2);
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+riverBonus[index]+localWaterBonus+networkBonus)));
      valid[index]=1;
     }
