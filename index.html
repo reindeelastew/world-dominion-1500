@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.88</title>
+<title>WORLD DOMINION 1.1.89</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.88 · World in 1500
+  Prototype 1.1.89 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -574,6 +574,7 @@ const worldCopies=[];
 // 古い地形Blob URLだけを短い猶予時間の後にまとめて解放する。
 const worldCopyObjectUrlsToRevoke=new Set();
 let worldCopyObjectUrlRevokeTimer=0;
+const managedRasterObjectUrls={climate:null,population:null,dem:null,wetland:null,landTravel:null};
 function queueWorldCopyObjectUrlRevocation(url){
  if(!url||!url.startsWith("blob:"))return;
  worldCopyObjectUrlsToRevoke.add(url);
@@ -583,6 +584,25 @@ function queueWorldCopyObjectUrlRevocation(url){
   for(const oldUrl of worldCopyObjectUrlsToRevoke)URL.revokeObjectURL(oldUrl);
   worldCopyObjectUrlsToRevoke.clear();
  },250);
+}
+async function canvasToDecodedBlobUrl(canvas,label){
+ const blob=await new Promise((resolve,reject)=>{
+  canvas.toBlob(result=>{if(result)resolve(result);else reject(new Error(label+" PNGのBlob生成に失敗しました"));},"image/png");
+ });
+ const url=URL.createObjectURL(blob),image=new Image();
+ try{
+  if(image.decode){image.src=url;await image.decode();}
+  else await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error(label+"画像のデコードに失敗しました"));image.src=url;});
+  return url;
+ }catch(error){URL.revokeObjectURL(url);throw error;}
+}
+function installManagedRasterImage(group,key,className,url,attributes={}){
+ const previous=managedRasterObjectUrls[key];group.selectAll("*").remove();
+ const image=group.append("image");if(className)image.attr("class",className);
+ for(const [name,value] of Object.entries(attributes))image.attr(name,value);
+ image.attr("href",url).attr("pointer-events","none");managedRasterObjectUrls[key]=url;
+ if(previous&&previous!==url)queueWorldCopyObjectUrlRevocation(previous);
+ return image;
 }
 function updateWorldCopyTransforms(transform){
  const period=worldMapWidth*transform.k;
@@ -656,6 +676,7 @@ let demPixels=null,wetlandPixels=null,wetlandBlobAvailable=false,wetlandReady=fa
 let demObjectUrl=null;
 let demRenderToken=0;
 let climateMode="temperature";
+let climateRasterRenderToken=0;
 let climateBlobAvailable=false;
 let climateTempPixels=null;
 let climatePrecipPixels=null;
@@ -1477,6 +1498,7 @@ checkStoredGblu();
   function horseSuitabilityColor(score){return score===null?null:interpolateClimateColor([[137,72,58],[190,127,75],[224,202,132],[154,190,112],[45,133,82]],score,0,100);}
   function renderClimateRaster(){
   if(!climateTempPixels||!climatePrecipPixels)return;
+  const renderToken=++climateRasterRenderToken;
   const baseOutputScale=(climateMode==="carrying_capacity"||climateMode.startsWith("agriculture")||climateMode.startsWith("horse"))?1:2;
   const outputScale=baseOutputScale*renderQualityScale();
   const outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale)),canvas=document.createElement("canvas");
@@ -1503,10 +1525,12 @@ checkStoredGblu();
     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=238;
    }
   }
-  ctx.putImageData(image,0,0);climateGroup.selectAll("*").remove();
-  climateGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height)
-   .attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
-  climateGroup.raise();if(riversEnabled)riverGroup.raise();updateClimateLegend();
+  ctx.putImageData(image,0,0);
+  canvasToDecodedBlobUrl(canvas,"気候レイヤー").then(url=>{
+   if(renderToken!==climateRasterRenderToken){URL.revokeObjectURL(url);return;}
+   installManagedRasterImage(climateGroup,"climate",null,url,{x:0,y:0,width,height,preserveAspectRatio:"none"});
+   climateGroup.raise();if(riversEnabled)riverGroup.raise();updateClimateLegend();
+  }).catch(error=>{console.error("Climate raster PNG failed:",error);document.getElementById("status").textContent="気候レイヤーの描画に失敗しました："+error.message;});
  }
  function updateClimateLegend(){
   const title=document.getElementById("climateLegendTitle"),gradient=document.getElementById("climateGradient"),labels=document.getElementById("climateLegendLabels");
@@ -1707,7 +1731,7 @@ async function initializePopulationSimulation(){
    const area=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
    for(let sx=0;sx<720;sx++){
     const lon=-179.75+sx*.5,climateX=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
-    const rasterIndex=(climateY*3600+climateX)*4;
+    const rasterIndex=climateY*3600+climateX;
     const temp=climateTemperatureAt(rasterIndex),precip=climatePrecipitationAt(rasterIndex);
     const score=carryingCapacityAt(climateX,climateY,temp,precip,lat);
     const crop=agricultureSuitabilityAt(climateX,climateY,temp,precip,lat);
@@ -1786,9 +1810,10 @@ async function renderPopulationRaster(){
   }
  }
  if(token!==populationRenderToken)return false;
- ctx.putImageData(image,0,0);populationGroup.selectAll("*").remove();
- populationGroup.append("image").attr("class","population-raster").attr("x",0).attr("y",0).attr("width",width).attr("height",height)
-  .attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
+ ctx.putImageData(image,0,0);
+ const rasterUrl=await canvasToDecodedBlobUrl(canvas,"人口レイヤー");
+ if(token!==populationRenderToken){URL.revokeObjectURL(rasterUrl);return false;}
+ installManagedRasterImage(populationGroup,"population","population-raster",rasterUrl,{x:0,y:0,width,height,preserveAspectRatio:"none"});
  document.getElementById("climateLegendTitle").textContent="推定人口密度（人/km²・0.5度格子）";
  document.getElementById("climateGradient").style.background="linear-gradient(90deg,#234182,#1684a6,#2aa478,#e6c63e,#e8702d,#a62640)";
  document.getElementById("climateLegendLabels").textContent="低密度　　→　　最高密度 "+Math.round(maxDensity).toLocaleString("ja-JP")+"人/km²（対数表示）";return true;
@@ -1849,7 +1874,7 @@ document.getElementById("hydePopulationFile").onchange=async event=>{
     const area=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
     for(let sx=0;sx<720;sx++){
      const lon=-179.75+sx*.5,climateX=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
-     const rasterIndex=(climateY*3600+climateX)*4;
+     const rasterIndex=climateY*3600+climateX;
      const temp=climateTemperatureAt(rasterIndex),precip=climatePrecipitationAt(rasterIndex);
      const score=carryingCapacityAt(climateX,climateY,temp,precip,lat);
      if(score===null||score<=0)continue;
@@ -2164,9 +2189,10 @@ async function calculateLandTravelCost(){
     if(p<=3500)return 42+(p-2500)*0.035;
     return Math.min(90,77+(p-3500)*0.025);
    };
+   let calculationSliceStartedAt=performance.now();
    for(let gy=0;gy<gridH;gy++){
-    if(gy%2===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     for(let gx=0;gx<gridW;gx++){
+     if((gx&255)===0&&performance.now()-calculationSliceStartedAt>=10){await new Promise(resolve=>requestAnimationFrame(resolve));calculationSliceStartedAt=performance.now();}
      const sx=gx,sy=gy,index=gy*gridW+gx,gi=sy*3600+sx;
      if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)continue;
      const elevation=sampleElevation(sx,sy);
@@ -2276,8 +2302,8 @@ async function calculateLandTravelCost(){
    landTravelTerrainClass=terrainClassGrid;
    landTravelSlope=slopeGrid;
    rebuildLandTravelRoadGrid();
-   landTravelCostGroup.selectAll("*").remove();
-   landTravelCostGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
+   const travelRasterUrl=await canvasToDecodedBlobUrl(canvas,"陸上通行コスト");
+   installManagedRasterImage(landTravelCostGroup,"landTravel",null,travelRasterUrl,{x:0,y:0,width,height,preserveAspectRatio:"none"});
    landTravelCostGroup.style("display",null).raise();
    landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
    button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
@@ -2327,8 +2353,10 @@ async function calculateLandTravelCost(){
    }
   }
   if(token!==demRenderToken)return false;
-  ctx.putImageData(image,0,0);demGroup.selectAll("*").remove();
-  demGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
+  ctx.putImageData(image,0,0);
+  const rasterUrl=await canvasToDecodedBlobUrl(canvas,"標高レイヤー");
+  if(token!==demRenderToken){URL.revokeObjectURL(rasterUrl);return false;}
+  installManagedRasterImage(demGroup,"dem",null,rasterUrl,{x:0,y:0,width,height,preserveAspectRatio:"none"});
   demGroup.raise();if(riversEnabled)riverGroup.raise();updateDemLegend();return true;
  }
  function updateDemLegend(){
@@ -2387,7 +2415,7 @@ async function calculateLandTravelCost(){
  async function checkStoredWetland(){try{const [b,m]=await Promise.all([getClimateBlob(WETLAND_RASTER_KEY),getClimateBlob(WETLAND_META_KEY)]);wetlandBlobAvailable=!!b&&!!m&&m.format==="GLWDv2-0.1deg-v1"&&m.width===3600&&m.height===1700&&m.resolution_degrees===0.1&&m.encoding==="class_red_fraction_green_percent";document.getElementById("wetlandToggle").textContent=wetlandBlobAvailable?"🌿 湿地レイヤー：OFF":"🌿 湿地データを登録";}catch(e){console.warn(e);}}
  async function loadWetland(){if(wetlandReady)return;const [b,m]=await Promise.all([getClimateBlob(WETLAND_RASTER_KEY),getClimateBlob(WETLAND_META_KEY)]);if(!b||!m||m.format!=="GLWDv2-0.1deg-v1")throw Error("GLWD v2の湿地データがありません");wetlandPixels=await wetlandDecode(b);wetlandReady=true;}
  function wetlandColor(c){if(c<=3)return [47,126,163];if(c===5)return [34,104,70];if(c===8||(c>=22&&c<=27))return [126,91,112];if(c===28||c===29||c===31)return [53,143,132];if(c===33)return [164,181,103];return [91,145,105];}
- async function renderWetland(){if(!wetlandPixels)return;const token=++wetlandRenderToken,q=renderQualityScale(),w=Math.max(1,Math.floor(width*q)),h=Math.max(1,Math.floor(height*q)),c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),d=im.data;for(let y=0;y<h;y++){if(y%8===0){if(token!==wetlandRenderToken)return;await new Promise(requestAnimationFrame);}for(let xx=0;xx<w;xx++){const p=projection.invert([(xx+.5)/q,(y+.5)/q]);if(!p||p[1]<-85||p[1]>85)continue;const sx=Math.max(0,Math.min(3599,Math.floor((p[0]+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-p[1])*10))),i=sy*3600+sx,wetlandCode=wetlandPixels[i],cl=wetlandCode&255,f=wetlandCode>>>8;if(!cl||!f)continue;const col=wetlandColor(cl),j=(y*w+xx)*4;d[j]=col[0];d[j+1]=col[1];d[j+2]=col[2];d[j+3]=Math.round(35+Math.min(100,f)*1.65);}}if(token!==wetlandRenderToken)return;x.putImageData(im,0,0);wetlandGroup.selectAll("*").remove();wetlandGroup.append("image").attr("width",width).attr("height",height).attr("href",c.toDataURL()).attr("pointer-events","none");wetlandGroup.style("display","").raise();}
+ async function renderWetland(){if(!wetlandPixels)return;const token=++wetlandRenderToken,q=renderQualityScale(),w=Math.max(1,Math.floor(width*q)),h=Math.max(1,Math.floor(height*q)),c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),d=im.data;for(let y=0;y<h;y++){if(y%8===0){if(token!==wetlandRenderToken)return;await new Promise(requestAnimationFrame);}for(let xx=0;xx<w;xx++){const p=projection.invert([(xx+.5)/q,(y+.5)/q]);if(!p||p[1]<-85||p[1]>85)continue;const sx=Math.max(0,Math.min(3599,Math.floor((p[0]+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-p[1])*10))),i=sy*3600+sx,wetlandCode=wetlandPixels[i],cl=wetlandCode&255,f=wetlandCode>>>8;if(!cl||!f)continue;const col=wetlandColor(cl),j=(y*w+xx)*4;d[j]=col[0];d[j+1]=col[1];d[j+2]=col[2];d[j+3]=Math.round(35+Math.min(100,f)*1.65);}}if(token!==wetlandRenderToken)return;x.putImageData(im,0,0);const rasterUrl=await canvasToDecodedBlobUrl(c,"湿地レイヤー");if(token!==wetlandRenderToken){URL.revokeObjectURL(rasterUrl);return;}installManagedRasterImage(wetlandGroup,"wetland",null,rasterUrl,{width,height});wetlandGroup.style("display","").raise();}
  function setWetlandMode(on){wetlandEnabled=on;wetlandGroup.style("display",on?"":"none");mapboxElement.classList.toggle("wetland-mode",on);const b=document.getElementById("wetlandToggle");b.classList.toggle("active",on);b.textContent=on?"🌿 湿地レイヤー：ON":"🌿 湿地レイヤー：OFF";if(on)document.getElementById("maplabel").textContent="世界地図 · 湿地分布（GLWD v2）";}
  async function importWetlandZip(file){const b=document.getElementById("wetlandToggle"),status=document.getElementById("status");b.disabled=true;try{const z=await JSZip.loadAsync(file),mf=z.file("wetland_metadata.json"),pf=z.file("wetland_mainclass.png");if(!mf||!pf)throw Error("wetland_metadata.jsonとwetland_mainclass.pngが必要です");const m=JSON.parse(await mf.async("text"));if(m.format!=="GLWDv2-0.1deg-v1"||m.width!==3600||m.height!==1700||m.resolution_degrees!==0.1||m.encoding!=="class_red_fraction_green_percent")throw Error("湿地データの仕様が一致しません");const blob=await pf.async("blob"),pixels=await wetlandDecode(blob);await saveClimateBlob(WETLAND_RASTER_KEY,blob);await saveClimateBlob(WETLAND_META_KEY,m);wetlandPixels=pixels;wetlandReady=true;wetlandBlobAvailable=true;await renderWetland();setWetlandMode(true);status.textContent="GLWD v2湿地データを登録しました。現代分布データです。";}catch(e){status.textContent="湿地データ取り込み失敗："+e.message;}finally{b.disabled=false;document.getElementById("wetlandFile").value="";if(!wetlandEnabled)b.textContent=wetlandBlobAvailable?"🌿 湿地レイヤー：OFF":"🌿 湿地データを登録";}}
  document.getElementById("wetlandToggle").onclick=async()=>{if(wetlandEnabled){setWetlandMode(false);return;}if(!wetlandBlobAvailable){document.getElementById("wetlandFile").click();return;}const b=document.getElementById("wetlandToggle");b.disabled=true;try{await loadWetland();await renderWetland();setWetlandMode(true);}catch(e){document.getElementById("status").textContent=e.message;}finally{b.disabled=false;}};
