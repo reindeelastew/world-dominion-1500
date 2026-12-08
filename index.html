@@ -583,15 +583,15 @@ function syncWorldCopies(){
 }
 function updateWorldCopyTransforms(transform){
  const period=worldMapWidth*transform.k;
- // ドラッグ量に応じて複製地図の配置範囲だけを移動する。
- // zoom transform 自体は折り返さないため、操作終了時に地図が跳ねない。
+ // 参照先のrootGroupにはzoom transformが既に適用されている。
+ // <use>側では二重変換を避け、隣接ワールド分の横移動だけを加える。
  const centerWorld=Math.round(-transform.x/period);
  for(const copy of worldCopies){
   const slot=Number(copy.dataset.worldSlot)||0;
   const offset=centerWorld+slot;
   copy.dataset.worldOffset=String(offset);
   copy.style.display=offset===0?"none":"";
-  copy.setAttribute("transform",`matrix(${transform.k},0,0,${transform.k},${transform.x+offset*period},${transform.y})`);
+  copy.setAttribute("transform",`translate(${offset*period},0)`);
  }
 }
 for(const slot of [-1,0,1]){
