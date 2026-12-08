@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.67</title>
+<title>WORLD DOMINION 1.1.68</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.67 · World in 1500
+  Prototype 1.1.68 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -2087,16 +2087,17 @@ document.getElementById("populationToggle").onclick=async()=>{
      const slopePenalty=slope<=2?0:slope<=6?(slope-2)*5:slope<=12?20+(slope-6)*6:slope<=20?56+(slope-12)*4:slope<=30?88+(slope-20)*1.1:Math.min(100,99+(slope-30)*.08);
      const terrainPenalty=terrainCode<=5?0:terrainCode<=8?12:terrainCode<=11?25:terrainCode<=14?42:terrainCode<=17?62:terrainCode<=20?82:95;
      const reliefPenalty=elevationPenalty*.55+slopePenalty*.30+terrainPenalty*.15;
-     // 標高以外の環境障害も交易・徒歩移動を大きく左右する。中程度の不利を埋没させない非線形補正。
-     const amplifyEnvironmentalPenalty=p=>Math.min(100,100*Math.pow(Math.max(0,p)/100,.78));
-     const climatePenalty=amplifyEnvironmentalPenalty(thermalPenalty(adjustedTemp)*.78+precipitationPenalty(annualRain)*.22);
-     const vegetationFriction=amplifyEnvironmentalPenalty(vegetationPenalty[vegetation]??30);
-     const wetnessPenalty=amplifyEnvironmentalPenalty(annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015));
+     // 環境要因を何重にも非線形増幅しない。乾燥は気候減点ではなく水場間の補給距離で評価する。
+     // 気温は極端な寒暑のみを評価し、降水不足は後段のdryStretchPenaltyに一本化。
+     const climatePenalty=thermalPenalty(adjustedTemp);
+     // 植生は移動摩擦として穏やかに反映。砂漠植生だけで通行困難にならないよう全体を0.7倍。
+     const vegetationFriction=(vegetationPenalty[vegetation]??30)*.70;
+     const wetnessPenalty=annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015);
      let wetlandFriction=0;
-     if(wetlandPixels){const wc=wetlandPixels[gi],wf=wetlandPixels[gi+1];if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=amplifyEnvironmentalPenalty(cf*Math.min(1,wf/100));}}
-     // 地形30%、気候28%、植生25%、過湿9%、湿地8%。平均で悪条件が薄まらないよう総減点を非線形に増幅。
+     if(wetlandPixels){const wc=wetlandPixels[gi],wf=wetlandPixels[gi+1];if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=cf*Math.min(1,wf/100);}}
+     // 地形30%、気候28%、植生25%、過湿9%、湿地8%。平均値をそのまま減点し、二重増幅を避ける。
      const weightedPenalty=reliefPenalty*.30+climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09+wetlandFriction*.08;
-     const totalPenalty=Math.min(100,100*Math.pow(Math.max(0,weightedPenalty)/100,.72));
+     const totalPenalty=Math.min(100,Math.max(0,weightedPenalty));
      // 乾燥地は存在だけで通行困難にしない。水場からの距離＝補給の空白が長いほど負担を増やす。
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
