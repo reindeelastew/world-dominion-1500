@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.71</title>
+<title>WORLD DOMINION 1.1.72</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.71 · World in 1500
+  Prototype 1.1.72 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -2073,11 +2073,12 @@ document.getElementById("populationToggle").onclick=async()=>{
      const waterDistanceKm=waterDistance[index]*1.112;
      // 最近傍の河川・湖沼・オアシスまでの距離を、連続する無補給区間の長さの代理指標にする。
      // 水不足は共通の地形ペナルティではなく、移動手段ごとに軽減できる補給負担として保存する。
-     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-35)/265));
+     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-20)/210));
      const networkInfluence=(waterCorridorInfluence[index]||0)/255;
-     const rawDryStretchPenalty=dryness*30*Math.pow(dryStretchT,1.35);
-     const dryStretchPenalty=rawDryStretchPenalty*(1-.42*networkInfluence);
-     waterPenaltyGrid[index]=Math.max(0,Math.min(30,Math.round(dryStretchPenalty)));
+     // 徒歩隊商では無補給区間を厳しく評価。オアシス回廊の効果も弱め、長い砂漠横断を安易にしない。
+     const rawDryStretchPenalty=dryness*52*Math.pow(dryStretchT,1.25);
+     const dryStretchPenalty=rawDryStretchPenalty*(1-.20*networkInfluence);
+     waterPenaltyGrid[index]=Math.max(0,Math.min(52,Math.round(dryStretchPenalty)));
      // 水源の局所ボーナスとオアシス回廊ボーナスは控えめにし、広域への影響を弱める。
      const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/150);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
