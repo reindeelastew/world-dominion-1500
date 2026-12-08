@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.91</title>
+<title>WORLD DOMINION 1.1.92</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.91 · World in 1500
+  Prototype 1.1.92 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1536,39 +1536,41 @@ checkStoredGblu();
   async function renderClimateRaster(){
   if(!climateTempPixels||!climatePrecipPixels)return;
   const renderToken=++climateRasterRenderToken;
+  // 気候ラスタはワールドラップ複製と同じ全世界座標で描画する。
+  // 画面切り出し画像を<use>で複製すると、日付変更線で別コピーの切れ端が重なるため。
   const baseOutputScale=(climateMode==="carrying_capacity"||climateMode.startsWith("agriculture")||climateMode.startsWith("horse"))?1:2;
-  const viewport=getRasterViewport(baseOutputScale*renderQualityScale());
-  const {outW,outH,mapMinX,mapMinY,mapSpanX,mapSpanY}=viewport;
+  const outputScale=baseOutputScale*renderQualityScale();
+  const outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale));
   const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
   for(let y=0;y<outH;y++){
    if(y%8===0){if(renderToken!==climateRasterRenderToken)return;await new Promise(resolve=>requestAnimationFrame(resolve));}
    for(let x=0;x<outW;x++){
-    const geo=viewport.geoAt(x,y),lon=wrapRasterLongitude(geo[0]),lat=geo[1];if(lat < -85||lat > 85)continue;
+    const geo=fastEquirectangularInvert((x+.5)/outputScale,(y+.5)/outputScale);
+    const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)/360*3600)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
     const si=sy*3600+sx,di=(y*outW+x)*4;
     const temp=climateTemperatureAt(si),precip=climatePrecipitationAt(si);
-     const color=climateMode==="carrying_capacity"
+    const color=climateMode==="carrying_capacity"
       ?carryingCapacityColor(carryingCapacityAt(sx,sy,temp,precip,lat))
       :climateMode.startsWith("agriculture")
        ?agricultureColor(agricultureSuitabilityAt(sx,sy,temp,precip,lat))
       :climateMode.startsWith("horse")
        ?horseSuitabilityColor(horseSuitabilityAt(sx,sy,temp,precip,lat,climateMode))
-       :climateMode==="vegetation"
-        ?vegetationPalette[vegetationClassAt(sx,sy,temp,precip)]
-        :climateColor(temp,precip);
-     if(!color)continue;
+      :climateMode==="vegetation"
+       ?vegetationPalette[vegetationClassAt(sx,sy,temp,precip)]
+       :climateColor(temp,precip);
+    if(!color)continue;
     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=238;
    }
   }
   if(renderToken!==climateRasterRenderToken)return;
   ctx.putImageData(image,0,0);
-  canvasToDecodedBlobUrl(canvas,"気候レイヤー").then(url=>{
-   if(renderToken!==climateRasterRenderToken){URL.revokeObjectURL(url);return;}
-   installManagedRasterImage(climateGroup,"climate",null,url,{x:mapMinX,y:mapMinY,width:mapSpanX,height:mapSpanY,preserveAspectRatio:"none"});
-   climateGroup.raise();if(riversEnabled)riverGroup.raise();updateClimateLegend();
-  }).catch(error=>{console.error("Climate raster PNG failed:",error);document.getElementById("status").textContent="気候レイヤーの描画に失敗しました："+error.message;});
+  const url=await canvasToDecodedBlobUrl(canvas,"気候レイヤー");
+  if(renderToken!==climateRasterRenderToken){URL.revokeObjectURL(url);return;}
+  installManagedRasterImage(climateGroup,"climate",null,url,{x:0,y:0,width,height,preserveAspectRatio:"none"});
+  climateGroup.raise();if(riversEnabled)riverGroup.raise();updateClimateLegend();
  }
  function updateClimateLegend(){
   const title=document.getElementById("climateLegendTitle"),gradient=document.getElementById("climateGradient"),labels=document.getElementById("climateLegendLabels");
@@ -2103,18 +2105,36 @@ async function saveLandTravelCostCache(arrays){
 }
 async function renderLandTravelCostRaster(){
  if(!landTravelRouteScores||!landTravelRouteValid)return false;
- const token=++landTravelRasterRenderToken,gridW=3600;
- const viewport=getRasterViewport(renderQualityScale()*2),{outW,outH,mapMinX,mapMinY,mapSpanX,mapSpanY}=viewport;
+ const token=++landTravelRasterRenderToken,qualityScale=renderQualityScale()*2;
+ const outW=Math.max(1,Math.floor(width*qualityScale)),outH=Math.max(1,Math.floor(height*qualityScale));
  const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
  const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
- const scores=landTravelRouteScores,valid=landTravelRouteValid;
+ const scores=landTravelRouteScores,valid=landTravelRouteValid,gridW=3600;
  const stops=[[0,128,0,38],[12,190,18,45],[25,232,72,42],[38,247,145,55],[50,255,218,92],[62,174,220,75],[75,75,180,75],[88,0,132,75],[100,0,82,55]];
  const colorFor=rawScore=>{const score=Math.max(0,Math.min(100,50+(rawScore-50)*1.45));let k=0;while(k<stops.length-2&&score>stops[k+1][0])k++;const a=stops[k],b=stops[k+1],t=Math.max(0,Math.min(1,(score-a[0])/(b[0]-a[0])));return [Math.round(a[1]+(b[1]-a[1])*t),Math.round(a[2]+(b[2]-a[2])*t),Math.round(a[3]+(b[3]-a[3])*t)];};
- const sampleScore=(lon,lat)=>{const fx=Math.max(0,Math.min(3599.001,(wrapRasterLongitude(lon)+180)*10-.5)),fy=Math.max(0,Math.min(1699.001,(85-lat)*10-.5)),x0=Math.floor(fx),y0=Math.floor(fy),x1=Math.min(3599,x0+1),y1=Math.min(1699,y0+1),tx=fx-x0,ty=fy-y0,ids=[y0*gridW+x0,y0*gridW+x1,y1*gridW+x0,y1*gridW+x1];if(ids.every(i=>valid[i])){const top=scores[ids[0]]*(1-tx)+scores[ids[1]]*tx,bottom=scores[ids[2]]*(1-tx)+scores[ids[3]]*tx;return top*(1-ty)+bottom*ty;}const near=Math.round(fy)*gridW+Math.round(fx);return valid[near]?scores[near]:null;};
- for(let y=0;y<outH;y++){if(y%8===0){if(token!==landTravelRasterRenderToken)return false;await new Promise(resolve=>requestAnimationFrame(resolve));}for(let x=0;x<outW;x++){const geo=viewport.geoAt(x,y),lat=geo[1];if(lat < -85||lat > 85)continue;const score=sampleScore(geo[0],lat);if(score===null)continue;const color=colorFor(score),di=(y*outW+x)*4;dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;}}
- if(token!==landTravelRasterRenderToken)return false;ctx.putImageData(image,0,0);
- const url=await canvasToDecodedBlobUrl(canvas,"陸上通行コスト");if(token!==landTravelRasterRenderToken){URL.revokeObjectURL(url);return false;}
- installManagedRasterImage(landTravelCostGroup,"landTravel",null,url,{x:mapMinX,y:mapMinY,width:mapSpanX,height:mapSpanY,preserveAspectRatio:"none"});return true;
+ const sampleScore=(lon,lat)=>{
+  const fx=Math.max(0,Math.min(3599.001,(lon+180)*10-.5)),fy=Math.max(0,Math.min(1699.001,(85-lat)*10-.5));
+  const x0=Math.floor(fx),y0=Math.floor(fy),x1=Math.min(3599,x0+1),y1=Math.min(1699,y0+1),tx=fx-x0,ty=fy-y0;
+  const ids=[y0*gridW+x0,y0*gridW+x1,y1*gridW+x0,y1*gridW+x1];
+  if(ids.every(i=>valid[i])){const top=scores[ids[0]]*(1-tx)+scores[ids[1]]*tx,bottom=scores[ids[2]]*(1-tx)+scores[ids[3]]*tx;return top*(1-ty)+bottom*ty;}
+  const near=Math.round(fy)*gridW+Math.round(fx);return valid[near]?scores[near]:null;
+ };
+ for(let y=0;y<outH;y++){
+  if(y%8===0){if(token!==landTravelRasterRenderToken)return false;await new Promise(resolve=>requestAnimationFrame(resolve));}
+  for(let x=0;x<outW;x++){
+   const geo=fastEquirectangularInvert((x+.5)/qualityScale,(y+.5)/qualityScale),lon=geo[0],lat=geo[1];
+   if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
+   const score=sampleScore(lon,lat);if(score===null)continue;
+   const color=colorFor(score),di=(y*outW+x)*4;dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=255;
+  }
+ }
+ if(token!==landTravelRasterRenderToken)return false;
+ ctx.putImageData(image,0,0);
+ const url=await canvasToDecodedBlobUrl(canvas,"陸上通行コスト");
+ if(token!==landTravelRasterRenderToken){URL.revokeObjectURL(url);return false;}
+ installManagedRasterImage(landTravelCostGroup,"landTravel",null,url,{x:0,y:0,width,height,preserveAspectRatio:"none"});
+ landTravelCostGroup.style("display",null).raise();
+ return true;
 }
 async function calculateLandTravelCost(){
   const button=document.getElementById("landTravelCostButton");
