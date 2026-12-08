@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.89</title>
+<title>WORLD DOMINION 1.1.90</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.89 · World in 1500
+  Prototype 1.1.90 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -700,6 +700,10 @@ let terrainRasterObjectUrl=null;
 const GBLU_DB_NAME="world-dominion-gblu";
 const GBLU_STORE_NAME="assets";
 const GBLU_KEY="gblu-png";
+const GBLU_ANALYSIS_KEY="gblu-analysis-0.1deg-u8",GBLU_ANALYSIS_META_KEY="gblu-analysis-meta";
+const GBLU_ANALYSIS_META={format:"GBLU-analysis-v1",width:3600,height:1700,resolution:0.1,source:"GBLU-v1.1"};
+const LAND_TRAVEL_CACHE_KEY="land-travel-cache-v1";
+const LAND_TRAVEL_CACHE_FORMAT="land-travel-1.1.90-v1";
 const CLIMATE_TEMP_KEY="climate-temp-png";
 const CLIMATE_PRECIP_KEY="climate-precip-png";
 const CLIMATE_MONTHLY_META_KEY="climate-monthly-meta";
@@ -822,6 +826,7 @@ async function saveGbluBlob(blob){
   const store=tx.objectStore(GBLU_STORE_NAME);
   store.put(blob,GBLU_KEY);
   store.put(GBLU_META_VALUE,GBLU_META_KEY);
+  store.delete(LAND_TRAVEL_CACHE_KEY);
   tx.oncomplete=()=>{db.close();resolve(true);};
   tx.onerror=()=>{db.close();reject(tx.error||new Error("地形データを保存できません"));};
  });
@@ -1096,7 +1101,11 @@ async function importGbluZip(file){
 function setTerrainMode(enabled){
  if(enabled&&demEnabled)setDemMode(false);
  terrainEnabled=enabled;
- if(!enabled)terrainRenderToken++;
+ if(!enabled){
+  terrainRenderToken++;
+  // 表示OFF時は巨大な14,400×6,800デコード済み画像を保持しない。
+  terrainSourceImage=null;terrainReady=false;
+ }
  terrainGroup.style("display",enabled?"":"none");
  if(terrainFeatureGroup)terrainFeatureGroup.style("display","none");
  mapboxElement.classList.toggle("terrain-mode",enabled);
@@ -1174,6 +1183,7 @@ checkStoredGblu();
   return new Promise((resolve,reject)=>{
    const tx=db.transaction(GBLU_STORE_NAME,"readwrite");
    tx.objectStore(GBLU_STORE_NAME).put(blob,key);
+   if([CLIMATE_TEMP_KEY,CLIMATE_PRECIP_KEY,DEM_ELEVATION_KEY,WETLAND_RASTER_KEY,WETLAND_META_KEY].includes(key))tx.objectStore(GBLU_STORE_NAME).delete(LAND_TRAVEL_CACHE_KEY);
    tx.oncomplete=()=>{db.close();resolve(true);};
    tx.onerror=()=>{db.close();reject(tx.error||new Error("気候データを保存できません"));};
   });
@@ -1340,21 +1350,34 @@ checkStoredGblu();
     if(demObjectUrl)URL.revokeObjectURL(demObjectUrl);
     demPixels=decoded.data;demObjectUrl=decoded.url;demReady=true;
    }
-   if(!terrainReady||!terrainSourceImage){
-    const blob=await getStoredGbluBlob();if(!blob)throw new Error("GBLUデータがまだ登録されていません");
-    const image=new Image(),url=URL.createObjectURL(blob);
-    try{
-     await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("GBLU画像を読み込めません"));image.src=url;});
-     if(image.naturalWidth!==14400||image.naturalHeight!==6800)throw new Error("GBLU画像のサイズが想定と異なります");
-     terrainSourceImage=image;terrainReady=true;terrainBlobAvailable=true;
-    }finally{URL.revokeObjectURL(url);}
-   }
    if(!gbluSuitabilityPixels){
-    const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
-    const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
-    ctx.drawImage(terrainSourceImage,0,0,3600,1700);
-    gbluSuitabilityPixels=extractRedRaster(ctx.getImageData(0,0,3600,1700));
+    const [cachedPixels,cachedMeta]=await Promise.all([
+     getClimateBlob(GBLU_ANALYSIS_KEY),getClimateBlob(GBLU_ANALYSIS_META_KEY)
+    ]);
+    if(cachedMeta&&cachedMeta.format===GBLU_ANALYSIS_META.format&&
+       cachedMeta.width===3600&&cachedMeta.height===1700&&cachedMeta.resolution===0.1&&
+       cachedMeta.source===GBLU_ANALYSIS_META.source&&
+       cachedPixels instanceof Uint8Array&&cachedPixels.length===3600*1700){
+     gbluSuitabilityPixels=cachedPixels;
+    }else{
+     if(!terrainSourceImage){
+      const blob=await getStoredGbluBlob();if(!blob)throw new Error("GBLUデータがまだ登録されていません");
+      const image=new Image(),url=URL.createObjectURL(blob);
+      try{
+       await new Promise((resolve,reject)=>{image.onload=resolve;image.onerror=()=>reject(new Error("GBLU画像を読み込めません"));image.src=url;});
+       if(image.naturalWidth!==14400||image.naturalHeight!==6800)throw new Error("GBLU画像のサイズが想定と異なります");
+       terrainSourceImage=image;terrainReady=true;terrainBlobAvailable=true;
+      }finally{URL.revokeObjectURL(url);}
+     }
+     const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
+     const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
+     ctx.drawImage(terrainSourceImage,0,0,3600,1700);
+     gbluSuitabilityPixels=extractRedRaster(ctx.getImageData(0,0,3600,1700));
+     await saveClimateBlob(GBLU_ANALYSIS_KEY,gbluSuitabilityPixels);
+     await saveClimateBlob(GBLU_ANALYSIS_META_KEY,GBLU_ANALYSIS_META);
+    }
    }
+   if(!terrainEnabled&&terrainSourceImage){terrainSourceImage=null;terrainReady=false;}
    return true;
   }
   function demElevationAt(sx,sy){
@@ -2045,16 +2068,40 @@ function renderHistoricalRoads(){
  historicalRoadGroup.style("display",historicalRoadsEnabled?"":"none");
 }
 window.addPlayerRoadSegment=(name,points,level,wheelAccess=50)=>savePlayerRoadSegment(name,points,level,wheelAccess);
+async function loadLandTravelCostCache(){
+ const entry=await getClimateBlob(LAND_TRAVEL_CACHE_KEY);
+ const length=3600*1700,total=length*5;
+ if(!entry||entry.format!==LAND_TRAVEL_CACHE_FORMAT||entry.width!==3600||entry.height!==1700||
+    !(entry.buffer instanceof ArrayBuffer)||entry.buffer.byteLength!==total)return null;
+ const bytes=new Uint8Array(entry.buffer);let offset=0;
+ const take=()=>{const view=bytes.subarray(offset,offset+length);offset+=length;return view;};
+ return {scores:take(),valid:take(),waterPenaltyGrid:take(),terrainClassGrid:take(),slopeGrid:take()};
+}
+async function saveLandTravelCostCache(arrays){
+ const length=3600*1700,buffer=new ArrayBuffer(length*5),bytes=new Uint8Array(buffer);
+ let offset=0;
+ for(const array of [arrays.scores,arrays.valid,arrays.waterPenaltyGrid,arrays.terrainClassGrid,arrays.slopeGrid]){
+  if(!(array instanceof Uint8Array)||array.length!==length)throw new Error("通行コストキャッシュの配列サイズが不正です");
+  bytes.set(array,offset);offset+=length;
+ }
+ await saveClimateBlob(LAND_TRAVEL_CACHE_KEY,{format:LAND_TRAVEL_CACHE_FORMAT,width:3600,height:1700,buffer});
+}
 async function calculateLandTravelCost(){
   const button=document.getElementById("landTravelCostButton");
   button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
   try{
+   const gridW=3600,gridH=1700,gridSize=gridW*gridH;
+   let scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid;
+   const cachedTravel=await loadLandTravelCostCache();
+   if(cachedTravel){
+    ({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid}=cachedTravel);
+    document.getElementById("status").textContent="保存済みの陸上通行コストを復元しています…";
+   }else{
    await prepareAgricultureInputs();
    await checkStoredWetland();
    if(wetlandBlobAvailable)await loadWetland();
-   // 河川・湖沼の中心線からの距離を作成。乾燥地では水源から遠いほど補給制約を強く評価する。
    await prepareRiverIrrigationRaster();
-   const gridW=3600,gridH=1700,gridSize=gridW*gridH,waterDistance=new Uint16Array(gridSize);
+   const waterDistance=new Uint16Array(gridSize);
    // 1.1.62以前はUint8Arrayの上限255（約28km）で距離が飽和し、乾燥地の大半が最大ペナルティになっていた。
    // Uint16Arrayに拡張し、数百km先まで水源距離を保持する。
    waterDistance.fill(65535);
@@ -2123,10 +2170,13 @@ async function calculateLandTravelCost(){
    let oasisLinks=0;
    for(const [a,b] of edgeCandidates.values())if(edgeIsPassable(a,b)){markWaterCorridor(a,b);oasisLinks++;}
    // 2パスの近似距離変換。東西距離は緯度に応じて短縮し、0.1度格子の地上距離に近づける。
+   let sliceStartTime=performance.now();
    for(let y=0;y<gridH;y++){
-    if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     const row=y*gridW;
     for(let x=0;x<gridW;x++){
+     if((x&255)===0&&performance.now()-sliceStartTime>=10){
+      await new Promise(resolve=>requestAnimationFrame(resolve));sliceStartTime=performance.now();
+     }
      const i=row+x;let d=waterDistance[i];
      const lat=85-(y+.5)/10,xStep=Math.max(1,Math.round(10*Math.cos(lat*Math.PI/180)));
      const diagonal=Math.round(Math.hypot(xStep,10));
@@ -2140,10 +2190,13 @@ async function calculateLandTravelCost(){
      waterDistance[i]=Math.min(65535,d);
     }
    }
+   sliceStartTime=performance.now();
    for(let y=gridH-1;y>=0;y--){
-    if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     const row=y*gridW;
     for(let x=gridW-1;x>=0;x--){
+     if((x&255)===0&&performance.now()-sliceStartTime>=10){
+      await new Promise(resolve=>requestAnimationFrame(resolve));sliceStartTime=performance.now();
+     }
      const i=row+x;let d=waterDistance[i];
      const lat=85-(y+.5)/10,xStep=Math.max(1,Math.round(10*Math.cos(lat*Math.PI/180)));
      const diagonal=Math.round(Math.hypot(xStep,10));
@@ -2160,7 +2213,7 @@ async function calculateLandTravelCost(){
    // 河川を陸上移動の直接ボーナスにはしない。
    // 河川ラスターは上のwaterDistanceの水源としてのみ使い、乾燥度に応じた補給負担の軽減へ反映する。
    // 河岸そのものの通行障害は、標高・傾斜・湿地・過湿の各レイヤーで別に評価する。
-   const scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH),waterPenaltyGrid=new Uint8Array(gridW*gridH),terrainClassGrid=new Uint8Array(gridW*gridH),slopeGrid=new Uint8Array(gridW*gridH);
+   scores=new Uint8Array(gridSize);valid=new Uint8Array(gridSize);waterPenaltyGrid=new Uint8Array(gridSize);terrainClassGrid=new Uint8Array(gridSize);slopeGrid=new Uint8Array(gridSize);
    // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
    const vegetationPenalty=[60,45,30,5,15,10,5,18,18,14,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
@@ -2252,6 +2305,8 @@ async function calculateLandTravelCost(){
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+localWaterBonus+networkBonus)));
      valid[index]=1;
     }
+   }
+   await saveLandTravelCostCache({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid});
    }
    // DEM/気候レイヤーと同じ逆投影方式で、各画面ピクセルを元の経緯度へ戻す。
    const qualityScale=renderQualityScale()*2;
@@ -2935,6 +2990,7 @@ async function loadWorldPolities1500(){
   return{
    ...d,
    geometry,
+   cachedPath:path({type:"Feature",geometry}),
    labelLon:Number.isFinite(centroid[0])?centroid[0]:0,
    labelLat:Number.isFinite(centroid[1])?centroid[1]:0,
    info:"1502年の政治境界スナップショットを、1500年の初期状態として近似表示しています。"+
@@ -3925,9 +3981,9 @@ function renderPolities(){
   .data(activePolities)
   .join("path")
   .attr("class","polity-core")
-  .attr("d",d=>d.geometry
+  .attr("d",d=>d.cachedPath||(d.geometry
    ?path({type:"Feature",geometry:d.geometry})
-   :path(polityPolygon(d)))
+   :path(polityPolygon(d))))
   .attr("fill",d=>d.color)
   .attr("fill-opacity",(terrainEnabled||climateEnabled)?0:.82)
   .attr("stroke",climateEnabled?"#f1eee3":"#172832")
