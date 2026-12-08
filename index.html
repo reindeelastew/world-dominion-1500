@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.58</title>
+<title>WORLD DOMINION 1.1.59</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.58 · World in 1500
+  Prototype 1.1.59 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -3263,7 +3263,9 @@ placementLayer.append("rect")
 // PLAYER-CREATED LAND TRADE ROUTES
 // ==========================================
 let tradeRoutePicking=false,tradeRouteStage=0,tradeRouteStartPoint=null,tradeRoutePreview=null;
+// クリック受付面は画面固定、地点マーカーは地図本体の子にしてズーム・パンへ追従させる。
 const tradeRoutePickLayer=svg.append("g").attr("class","trade-route-pick-layer").style("pointer-events","none");
+const tradeRouteMarkerLayer=rootGroup.append("g").attr("class","trade-route-marker-layer").attr("pointer-events","none");
 const tradeRoutePickRect=tradeRoutePickLayer.append("rect")
  .attr("x",0).attr("y",0).attr("width",width).attr("height",height)
  .attr("fill","transparent")
@@ -3291,12 +3293,21 @@ const tradeRoutePickRect=tradeRoutePickLayer.append("rect")
   }
  });
 function renderTradeRoutePickMarkers(endPoint=null){
- tradeRoutePickLayer.selectAll("circle").remove();
+ tradeRouteMarkerLayer.selectAll("*").remove();
  const pts=[];if(tradeRouteStartPoint)pts.push({...tradeRouteStartPoint,label:"始"});
  if(endPoint)pts.push({...endPoint,label:"終"});
- tradeRoutePickLayer.selectAll("circle").data(pts).join("circle")
+ tradeRouteMarkerLayer.selectAll("circle").data(pts).join("circle")
   .attr("class","trade-route-endpoint")
-  .attr("cx",d=>projection([d.lon,d.lat])[0]).attr("cy",d=>projection([d.lon,d.lat])[1]).attr("r",6);
+  .attr("cx",d=>projection([d.lon,d.lat])[0]).attr("cy",d=>projection([d.lon,d.lat])[1]).attr("r",7)
+  .attr("fill",d=>d.label==="始"?"#39d98a":"#ff785e")
+  .attr("stroke","#ffffff").attr("stroke-width",2)
+  .attr("vector-effect","non-scaling-stroke");
+ tradeRouteMarkerLayer.selectAll("text").data(pts).join("text")
+  .attr("class","trade-route-endpoint-label")
+  .attr("x",d=>projection([d.lon,d.lat])[0]+9).attr("y",d=>projection([d.lon,d.lat])[1]-9)
+  .attr("fill","#ffffff").attr("stroke","#172832").attr("stroke-width",3)
+  .attr("paint-order","stroke").attr("font-size",13).attr("font-weight",800)
+  .text(d=>d.label);
 }
 function nearestRouteCell(lon,lat,gridW=1800,gridH=850){
  const cx=Math.max(0,Math.min(gridW-1,Math.round((lon+180)*5-.5)));
@@ -3427,7 +3438,7 @@ document.getElementById("tradeRouteStart").addEventListener("click",()=>{
 document.getElementById("tradeRouteCancel").addEventListener("click",()=>{
  tradeRoutePicking=false;tradeRouteStage=0;tradeRouteStartPoint=null;tradeRoutePreview=null;
  tradeRoutePickLayer.style("pointer-events","none");mapboxElement.classList.remove("trade-route-pick-mode");
- tradeRoutePickLayer.selectAll("circle").remove();document.getElementById("tradeRouteSave").disabled=true;
+ tradeRouteMarkerLayer.selectAll("*").remove();document.getElementById("tradeRouteSave").disabled=true;
  document.getElementById("tradeRouteStep").textContent="選択をキャンセルしました。";
  document.getElementById("tradeRouteResult").textContent="陸上交易路を自動生成します。";
  renderHistory();
@@ -3735,7 +3746,8 @@ function renderHistory(){
 
  if(showRegions)renderRegions();
  if(showPolities)renderPolities();
- if(showTrade)renderTrade();
+ // 生成直後の候補経路は、現在の歴史レイヤー表示が政治・文化でも必ず見せる。
+ if(showTrade||tradeRoutePreview)renderTrade();
 
  updateScreenMarkers(d3.zoomTransform(svg.node()));
 }
