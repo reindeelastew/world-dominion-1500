@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.61</title>
+<title>WORLD DOMINION 1.1.62</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.61 · World in 1500
+  Prototype 1.1.62 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1976,7 +1976,7 @@ document.getElementById("populationToggle").onclick=async()=>{
     for(const line of lines)markRiverLine(line,baseBonus);
    }
    // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
-   const vegetationPenalty=[60,45,30,5,15,10,5,18,82,62,30,40,35,58,92,50,70,38];
+   const vegetationPenalty=[60,45,30,5,15,10,5,18,18,14,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
     sx=(sx+3600)%3600;sy=Math.max(0,Math.min(1699,sy));
     return demElevationAt(sx,sy);
@@ -1991,7 +1991,7 @@ document.getElementById("populationToggle").onclick=async()=>{
     return Math.min(85,30+(t-34)*9);
    };
    const precipitationPenalty=p=>{
-    // 年降水量が極端に少ない地域は水場間隔・補給制約が大きい。
+    // 乾燥そのものは即時の通行障害にしない。水場のない連続距離は後段で別評価する。
     if(p<75)return 100;
     if(p<150)return 92;
     if(p<250)return 82;
@@ -2034,7 +2034,7 @@ document.getElementById("populationToggle").onclick=async()=>{
      const reliefPenalty=elevationPenalty*.55+slopePenalty*.30+terrainPenalty*.15;
      // 標高以外の環境障害も交易・徒歩移動を大きく左右する。中程度の不利を埋没させない非線形補正。
      const amplifyEnvironmentalPenalty=p=>Math.min(100,100*Math.pow(Math.max(0,p)/100,.78));
-     const climatePenalty=amplifyEnvironmentalPenalty(thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45);
+     const climatePenalty=amplifyEnvironmentalPenalty(thermalPenalty(adjustedTemp)*.78+precipitationPenalty(annualRain)*.22);
      const vegetationFriction=amplifyEnvironmentalPenalty(vegetationPenalty[vegetation]??30);
      const wetnessPenalty=amplifyEnvironmentalPenalty(annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015));
      let wetlandFriction=0;
@@ -2042,20 +2042,18 @@ document.getElementById("populationToggle").onclick=async()=>{
      // 地形30%、気候28%、植生25%、過湿9%、湿地8%。平均で悪条件が薄まらないよう総減点を非線形に増幅。
      const weightedPenalty=reliefPenalty*.30+climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09+wetlandFriction*.08;
      const totalPenalty=Math.min(100,100*Math.pow(Math.max(0,weightedPenalty)/100,.72));
-     // 乾燥地では水源から遠いほど補給・家畜用水の負担が増す。湿潤地にはほぼ適用しない。
+     // 乾燥地は存在だけで通行困難にしない。水場からの距離＝補給の空白が長いほど負担を増やす。
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
-     // 河川・湖沼・オアシスの水源影響圏。交易隊の補給圏として180kmまで滑らかに評価する。
-     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/180);
+     // 最近傍の河川・湖沼・オアシスまでの距離を、連続する無補給区間の長さの代理指標にする。
+     // 18kmまではほぼ負担なし。そこから約180kmに向けて非線形に増え、長い乾燥区間ほど急激に厳しくなる。
+     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-18)/162));
+     const dryStretchPenalty=dryness*76*Math.pow(dryStretchT,1.8);
+     // 水場の近傍には小さな補給拠点ボーナス。乾燥地全体を水場の円で過剰に緑化しない。
+     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/120);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
-     const baseWaterAccessPenalty=dryness*Math.min(60,Math.max(0,(waterDistanceKm-8)/72)*60);
-     // 水源圏内では水不足の負担を大幅に軽減。砂漠を一律に通行不能扱いしない。
-     const waterAccessPenalty=baseWaterAccessPenalty*(1-.88*waterInfluence);
-     // オアシスは水の確保だけでなく、隊商の休息・家畜の維持・物資補給を支える。
-     // 局所ボーナスに加え、乾燥地の環境減点そのものも一部緩和する。
-     const localWaterBonus=18*waterInfluence*Math.min(1,dryness+.25);
-     const oasisCorridorRelief=18*waterInfluence*Math.min(1,dryness+.25);
-     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-waterAccessPenalty+riverBonus[index]+localWaterBonus+oasisCorridorRelief)));
+     const localWaterBonus=8*waterInfluence*Math.min(1,dryness+.25);
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+riverBonus[index]+localWaterBonus)));
      valid[index]=1;
     }
    }
