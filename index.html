@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.63</title>
+<title>WORLD DOMINION 1.1.64</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.63 · World in 1500
+  Prototype 1.1.64 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1907,6 +1907,47 @@ document.getElementById("populationToggle").onclick=async()=>{
     const y=Math.max(0,Math.min(gridH-1,Math.floor((85-lat)*10)));
     waterDistance[y*gridW+x]=0;
    }
+   // オアシス間の補給ネットワークを作成。単独水源の円ではなく、近接する隊商拠点間を線状回廊で結ぶ。
+   // グループを分け、異なる砂漠・盆地を不自然な直線で結ばない。最大間隔は地域ごとに設定。
+   const waterCorridorInfluence=new Uint8Array(gridSize);
+   const oasisNetworks=[
+    {maxGap:270,points:[[25.52,29.20],[28.35,28.90],[27.06,27.06],[28.50,25.50],[30.55,25.44],[23.30,24.18],[24.50,29.75],[21.29,29.14]]},
+    {maxGap:300,points:[[9.50,30.13],[10.17,24.96],[13.92,25.92],[4.20,31.28],[-0.28,27.87],[7.99,16.97],[12.92,18.68]]},
+    {maxGap:260,points:[[103.83,36.06],[102.64,37.93],[100.45,38.93],[98.49,39.73],[94.66,40.14],[93.51,42.83],[89.19,42.95],[86.15,41.76],[82.96,41.72],[80.26,41.17],[75.99,39.47],[77.25,38.42],[79.93,37.11]]},
+    {maxGap:230,points:[[71.78,40.38],[69.24,41.30],[66.96,39.65],[64.40,39.77],[62.20,37.60],[60.36,41.38]]}
+   ];
+   const oasisDistanceKm=(a,b)=>{
+    const lat1=a[1]*Math.PI/180,lat2=b[1]*Math.PI/180,dLat=lat2-lat1;
+    let dLon=(b[0]-a[0])*Math.PI/180;if(dLon>Math.PI)dLon-=2*Math.PI;if(dLon< -Math.PI)dLon+=2*Math.PI;
+    const h=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
+    return 6371*2*Math.asin(Math.min(1,Math.sqrt(h)));
+   };
+   const markWaterCorridor=(a,b)=>{
+    let dLon=b[0]-a[0];if(dLon>180)dLon-=360;if(dLon< -180)dLon+=360;
+    const midLat=(a[1]+b[1])*.5,approxKm=Math.hypot(dLon*111.2*Math.cos(midLat*Math.PI/180),(b[1]-a[1])*111.2);
+    const steps=Math.max(1,Math.ceil(approxKm/5));
+    for(let n=0;n<=steps;n++){
+     const t=n/steps,lon=a[0]+dLon*t,lat=a[1]+(b[1]-a[1])*t;
+     const cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
+     const radius=3;
+     for(let oy=-radius;oy<=radius;oy++)for(let ox=-radius;ox<=radius;ox++){
+      const gx=(cx+ox+3600)%3600,gy=cy+oy;if(gy<0||gy>=1700)continue;
+      const cellLon=(gx+.5)/10-180,cellLat=85-(gy+.5)/10;
+      let dx=cellLon-lon;if(dx>180)dx-=360;if(dx< -180)dx+=360;
+      const km=Math.hypot(dx*111.2*Math.cos(lat*Math.PI/180),(cellLat-lat)*111.2);
+      if(km>38)continue;
+      const influence=Math.round(255*Math.max(0,1-km/38));
+      const idx=gy*gridW+gx;if(influence>waterCorridorInfluence[idx])waterCorridorInfluence[idx]=influence;
+     }
+    }
+   };
+   let oasisLinks=0;
+   for(const network of oasisNetworks){
+    for(let i=0;i<network.points.length;i++)for(let j=i+1;j<network.points.length;j++){
+     const a=network.points[i],b=network.points[j];
+     if(oasisDistanceKm(a,b)<=network.maxGap){markWaterCorridor(a,b);oasisLinks++;}
+    }
+   }
    // 2パスの近似距離変換。東西距離は緯度に応じて短縮し、0.1度格子の地上距離に近づける。
    for(let y=0;y<gridH;y++){
     if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
@@ -2050,12 +2091,15 @@ document.getElementById("populationToggle").onclick=async()=>{
      // 最近傍の河川・湖沼・オアシスまでの距離を、連続する無補給区間の長さの代理指標にする。
      // 18kmまではほぼ負担なし。そこから約180kmに向けて非線形に増え、長い乾燥区間ほど急激に厳しくなる。
      const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-18)/162));
-     const dryStretchPenalty=dryness*76*Math.pow(dryStretchT,1.8);
-     // 水場の近傍には小さな補給拠点ボーナス。乾燥地全体を水場の円で過剰に緑化しない。
+     const rawDryStretchPenalty=dryness*76*Math.pow(dryStretchT,1.8);
+     // オアシス間の連続回廊上では、拠点間を補給しながら進めるため無補給ペナルティを大幅に軽減。
+     const networkInfluence=(waterCorridorInfluence[index]||0)/255;
+     const dryStretchPenalty=rawDryStretchPenalty*(1-.82*networkInfluence);
      const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/120);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
      const localWaterBonus=8*waterInfluence*Math.min(1,dryness+.25);
-     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+riverBonus[index]+localWaterBonus)));
+     const networkBonus=14*networkInfluence*Math.min(1,dryness+.2);
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+riverBonus[index]+localWaterBonus+networkBonus)));
      valid[index]=1;
     }
    }
@@ -2109,7 +2153,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    landTravelCostGroup.style("display",null).raise();
    landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
    button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
-   document.getElementById("status").textContent="標高・傾斜・地形起伏・気温・降水量・植生を組み合わせた総合通行しやすさを表示しました。";
+   document.getElementById("status").textContent="標高・傾斜・気候・植生に加え、河川とオアシス間の補給ネットワークを反映しました。";
   }catch(error){
    console.error("Land travel cost calculation failed:",error);
    button.textContent="🧭 陸上通行コストを計算";
