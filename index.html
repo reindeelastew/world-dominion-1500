@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.83 · World in 1500
+  Prototype 1.1.84 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -570,6 +570,11 @@ const overlayGroup=svg.append("g").attr("class","screen-overlay");
 // 東西方向のワールドラップ。地図本体を左右に複製し、端を越えても地図が続くようにする。
 const worldMapWidth=Math.abs(projection([180,0])[0]-projection([-180,0])[0]);
 const worldCopies=[];
+// SVG複製側の参照が新しい画像へ切り替わった後で、旧Blob URLを解放する。
+const worldCopyObjectUrlsToRevoke=new Set();
+function queueWorldCopyObjectUrlRevocation(url){
+ if(url&&url.startsWith("blob:"))worldCopyObjectUrlsToRevoke.add(url);
+}
 function syncWorldCopies(){
  const source=rootGroup.node();
  for(const copy of worldCopies){
@@ -578,6 +583,9 @@ function syncWorldCopies(){
   copy.querySelectorAll("[id]").forEach(node=>node.removeAttribute("id"));
   if(copy.hasAttribute("id"))copy.removeAttribute("id");
  }
+ // 全コピーの差し替え完了後に旧URLを破棄する。
+ for(const url of worldCopyObjectUrlsToRevoke)URL.revokeObjectURL(url);
+ worldCopyObjectUrlsToRevoke.clear();
 }
 function updateWorldCopyTransforms(transform){
  const period=worldMapWidth*transform.k;
@@ -686,6 +694,7 @@ let terrainFeatureGroup=null;
 let terrainReady=false;
 let terrainEnabled=false;
 let terrainSourceImage=null;
+let terrainRasterObjectUrl=null;
 
 // GBLU v1.1：0.025度の全球地形分類ラスタから、表示範囲に応じた解像度でNatural Earth投影へ再描画する。
 const GBLU_DB_NAME="world-dominion-gblu";
@@ -981,10 +990,18 @@ async function renderTerrainForCurrentView(){
  }
  if(renderToken!==terrainRenderToken)return false;
  outputContext.putImageData(output,0,0);
- // 出力画像は画面解像度に抑えた後でエンコードし、古い表示範囲の結果は破棄する。
- const rasterDataUrl=outputCanvas.toDataURL("image/png");
+ // Base64文字列を生成するtoDataURL()を避け、Blob URLでSVG画像に渡す。
+ // 画像デコード中に新しい描画要求が来た場合は、古い一時URLを直ちに解放する。
+ const rasterBlob=await new Promise((resolve,reject)=>{
+  outputCanvas.toBlob(blob=>{
+   if(blob)resolve(blob);
+   else reject(new Error("GBLU PNGのBlob生成に失敗しました"));
+  },"image/png");
+ });
+ if(renderToken!==terrainRenderToken)return false;
+ const rasterObjectUrl=URL.createObjectURL(rasterBlob);
  const decodedRaster=new Image();
- decodedRaster.src=rasterDataUrl;
+ decodedRaster.src=rasterObjectUrl;
  try{
   if(decodedRaster.decode)await decodedRaster.decode();
   else await new Promise((resolve,reject)=>{
@@ -992,17 +1009,24 @@ async function renderTerrainForCurrentView(){
    decodedRaster.onerror=()=>reject(new Error("GBLUラスタ画像のデコードに失敗しました"));
   });
  }catch(error){
+  URL.revokeObjectURL(rasterObjectUrl);
   if(renderToken!==terrainRenderToken)return false;
   throw error;
  }
- if(renderToken!==terrainRenderToken)return false;
+ if(renderToken!==terrainRenderToken){
+  URL.revokeObjectURL(rasterObjectUrl);
+  return false;
+ }
+ const previousRasterObjectUrl=terrainRasterObjectUrl;
+ if(previousRasterObjectUrl)queueWorldCopyObjectUrlRevocation(previousRasterObjectUrl);
  terrainGroup.selectAll("image.terrain-raster").data([null]).join("image")
   .attr("class","terrain-raster")
   .attr("x",mapMinX).attr("y",mapMinY)
   .attr("width",mapSpanX).attr("height",mapSpanY)
   .attr("preserveAspectRatio","none")
-  .attr("href",rasterDataUrl)
+  .attr("href",rasterObjectUrl)
   .attr("pointer-events","none");
+ terrainRasterObjectUrl=rasterObjectUrl;
  if(riversEnabled)riverGroup.raise();
  mapGroup.selectAll("g.terrain-boundaries").remove();
  return true;
