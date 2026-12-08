@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.84 · World in 1500
+  Prototype 1.1.85 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -554,7 +554,7 @@ const path=d3.geoPath(projection);
 svg.attr("viewBox",`0 0 ${width} ${height}`)
  .attr("preserveAspectRatio","xMidYMid meet");
 
-const rootGroup=svg.append("g");
+const rootGroup=svg.append("g").attr("id","world-map-source");
 const mapGroup=rootGroup.append("g").attr("class","map-layer");
 const climateBoundaryGroup=rootGroup.append("g").attr("class","climate-boundaries")
  .style("display","none").attr("pointer-events","none");
@@ -576,14 +576,8 @@ function queueWorldCopyObjectUrlRevocation(url){
  if(url&&url.startsWith("blob:"))worldCopyObjectUrlsToRevoke.add(url);
 }
 function syncWorldCopies(){
- const source=rootGroup.node();
- for(const copy of worldCopies){
-  const children=Array.from(source.childNodes).map(node=>node.cloneNode(true));
-  copy.replaceChildren(...children);
-  copy.querySelectorAll("[id]").forEach(node=>node.removeAttribute("id"));
-  if(copy.hasAttribute("id"))copy.removeAttribute("id");
- }
- // 全コピーの差し替え完了後に旧URLを破棄する。
+ // <use> は元のrootGroupを直接参照するため、地図DOMの複製・再構築は不要。
+ // ここでは参照先の画像が切り替わった後、不要になった旧Blob URLだけを解放する。
  for(const url of worldCopyObjectUrlsToRevoke)URL.revokeObjectURL(url);
  worldCopyObjectUrlsToRevoke.clear();
 }
@@ -601,9 +595,13 @@ function updateWorldCopyTransforms(transform){
  }
 }
 for(const slot of [-1,0,1]){
- const copy=document.createElementNS("http://www.w3.org/2000/svg","g");
+ // SVG <use> で元の地図グループを参照し、巨大な子DOMの複製を避ける。
+ const copy=document.createElementNS("http://www.w3.org/2000/svg","use");
  copy.classList.add("world-map-copy");
  copy.dataset.worldSlot=String(slot);
+ copy.setAttribute("href","#world-map-source");
+ // Safari系ブラウザ向けの互換参照も設定する。
+ copy.setAttributeNS("http://www.w3.org/1999/xlink","xlink:href","#world-map-source");
  copy.style.pointerEvents="none";
  svg.node().insertBefore(copy,overlayGroup.node());
  worldCopies.push(copy);
