@@ -551,10 +551,14 @@ function fastEquirectangularInvert(x,y){
 }
 function getRasterViewport(outputScale=renderQualityScale()){
  const transform=d3.zoomTransform(svg.node()),a=transform.invert([0,0]),b=transform.invert([width,height]);
- const mapMinX=Math.min(a[0],b[0]),mapMaxX=Math.max(a[0],b[0]),mapMinY=Math.min(a[1],b[1]),mapMaxY=Math.max(a[1],b[1]);
+ const absoluteMinX=Math.min(a[0],b[0]),absoluteMaxX=Math.max(a[0],b[0]);
+ const centerWorld=Math.round(-transform.x/(worldMapWidth*transform.k));
+ // ラスター画像はrootGroup内の標準ワールド座標へ配置し、SVG <use> の複製と整合させる。
+ const mapMinX=absoluteMinX-centerWorld*worldMapWidth,mapMaxX=absoluteMaxX-centerWorld*worldMapWidth;
+ const mapMinY=Math.min(a[1],b[1]),mapMaxY=Math.max(a[1],b[1]);
  const outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale));
  return {mapMinX,mapMaxX,mapMinY,mapMaxY,mapSpanX:mapMaxX-mapMinX,mapSpanY:mapMaxY-mapMinY,outW,outH,
-  geoAt:(x,y)=>fastEquirectangularInvert(mapMinX+(x+.5)/outW*(mapMaxX-mapMinX),mapMinY+(y+.5)/outH*(mapMaxY-mapMinY))};
+  geoAt:(x,y)=>fastEquirectangularInvert(mapMinX+centerWorld*worldMapWidth+(x+.5)/outW*(mapMaxX-mapMinX),mapMinY+(y+.5)/outH*(mapMaxY-mapMinY))};
 }
 function wrapRasterLongitude(lon){return ((lon+180)%360+360)%360-180;}
 const path=d3.geoPath(projection);
