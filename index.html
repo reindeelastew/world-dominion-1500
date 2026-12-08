@@ -2167,7 +2167,7 @@ async function calculateLandTravelCost(){
    for(let gy=0;gy<gridH;gy++){
     if(gy%2===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     for(let gx=0;gx<gridW;gx++){
-     const sx=gx,sy=gy,index=gy*gridW+gx,gi=(sy*3600+sx)*4;
+     const sx=gx,sy=gy,index=gy*gridW+gx,gi=sy*3600+sx;
      if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)continue;
      const elevation=sampleElevation(sx,sy);
      if(elevation===null)continue;
