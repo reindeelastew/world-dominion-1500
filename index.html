@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.73</title>
+<title>WORLD DOMINION 1.1.74</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.73 · World in 1500
+  Prototype 1.1.74 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -328,6 +328,7 @@ footer{
  <button class="nav" data-history="settlements">居住地域</button>
  <button class="nav active" data-history="politics">政治組織</button>
  <button class="nav" data-history="trade">交易網</button>
+ <button class="nav" id="historicalRoadToggle">🛤 1500年の道路網：OFF</button>
  <div style="font-size:10px;color:var(--muted);line-height:1.8;margin:-2px 0 7px 8px"><span style="color:#77c6d5">━ ━</span> 海上交易　<span style="color:#e3bd71">━ ━</span> 陸上交易<br><span style="color:#8ed6df">●</span> 港湾　<span style="color:#f0c879">●</span> 内陸交易拠点</div>
  <div class="section">TRADE ROUTE BUILDER</div>
  <div class="route-builder">
@@ -356,6 +357,7 @@ footer{
   気候基準：1981–2010年平均<br>
   歴史：地域別データベース<br>
   初期年代：西暦1500年<br>
+  道路：1500年歴史的道路網（概略復元）<br>
   政治境界：世界規模データ<br>参照スナップショット：1502年<br>
    出典：<a href="https://github.com/ucmerced-giscenter/cliopatria" target="_blank" rel="noopener">Cliopatria v1.2 / CC BY 4.0</a><br>
    河川：<a href="https://www.naturalearthdata.com/downloads/50m-physical-vectors/50m-rivers-lake-centerlines/" target="_blank" rel="noopener">Natural Earth Rivers</a><br>
@@ -549,6 +551,8 @@ const climateBoundaryGroup=rootGroup.append("g").attr("class","climate-boundarie
  .style("display","none").attr("pointer-events","none");
 const populationGroup=rootGroup.append("g").attr("class","population-layer").style("display","none");
 const historyGroup=rootGroup.append("g").attr("class","history-layer");
+const historicalRoadGroup=rootGroup.append("g").attr("class","historical-road-layer").style("display","none").attr("pointer-events","none");
+let historicalRoadsEnabled=false;
 // 解析レイヤーは政治・交易などの履歴レイヤーより上に重ねる。
 const landTravelCostGroup=rootGroup.append("g").attr("class","land-travel-cost-layer").style("display","none").attr("pointer-events","none");
 const wetlandGroup=rootGroup.append("g").attr("class","wetland-layer").style("display","none").attr("pointer-events","none");
@@ -625,6 +629,7 @@ const demGroup=mapGroup.append("g")
  .style("display","none");
 let landTravelCostReady=false;
 let landTravelRouteScores=null,landTravelRouteValid=null,landTravelWaterPenalty=null,landTravelTerrainClass=null,landTravelSlope=null;
+let landTravelRoadLevel=null,landTravelRoadWheelAccess=null;
 let customTradeRoutes=[];
 try{customTradeRoutes=JSON.parse(localStorage.getItem('world-dominion-custom-trade-routes-v1')||'[]');if(!Array.isArray(customTradeRoutes))customTradeRoutes=[];}catch(error){customTradeRoutes=[];}
 const riverGroup=mapGroup.append("g")
@@ -1884,7 +1889,69 @@ document.getElementById("populationToggle").onclick=async()=>{
   {id:"samarkand",region:"transoxiana",lon:66.96,lat:39.65},{id:"bukhara",region:"transoxiana",lon:64.40,lat:39.77},
   {id:"merv",region:"transoxiana",lon:62.20,lat:37.60},{id:"khwarazm",region:"transoxiana",lon:60.36,lat:41.38}
  ];
- async function calculateLandTravelCost(){
+
+// 1500年時点の歴史的道路・街道。線は広域的な概略経路で、測量済みの道路中心線ではない。
+// level: 1=踏み分け道・隊商路、2=維持管理された官道/地域街道、3=高度に整備された道路。
+// wheelAccess: 荷車の通行適性（0=車輪輸送を想定しない、100=比較的通行可能）。
+const HISTORICAL_ROADS_1500=[
+ {id:"ming_north_south",name:"明・華北官道",region:"中国",level:2,wheelAccess:78,points:[[116.4,39.9],[117.0,36.65],[116.9,35.4],[117.2,34.26],[118.8,32.06]],info:"明の都・北京と南京方面を結ぶ華北の主要官道網の概略。区間ごとの維持状態には差がある。"},
+ {id:"ming_western",name:"明・西方駅伝路",region:"中国",level:2,wheelAccess:52,points:[[116.4,39.9],[112.55,37.87],[108.94,34.34],[103.83,36.06]],info:"北京から山西・関中・甘粛方面へ向かう官道・駅伝路の概略。山地や河谷では荷車の通行条件が区間ごとに異なる。"},
+ {id:"hexi_corridor",name:"河西回廊・西域路",region:"中国・中央アジア",level:1,wheelAccess:12,points:[[108.94,34.34],[103.83,36.06],[102.64,37.93],[100.45,38.93],[98.28,39.8],[94.66,40.14],[93.51,42.83],[89.19,42.95]],info:"河西回廊を通り敦煌・哈密方面へ続く歴史的回廊。連続した舗装道路ではなく、宿駅・集落・水場をつなぐ複合的な道筋。"},
+ {id:"tarim_north",name:"タリム盆地北縁の隊商路",region:"中央アジア",level:1,wheelAccess:4,points:[[89.19,42.95],[86.15,41.76],[82.96,41.72],[80.26,41.17],[75.99,39.47]],info:"トルファンからクチャ・アクス・カシュガルへ向かうオアシス沿いの隊商路。車輪道路としての整備は限定的。"},
+ {id:"tarim_south",name:"タリム盆地南縁の隊商路",region:"中央アジア",level:1,wheelAccess:2,points:[[94.66,40.14],[90.25,38.93],[85.55,39.02],[79.93,37.11],[77.25,38.42],[75.99,39.47]],info:"タクラマカン砂漠南縁のオアシスをつなぐ隊商路。主に駄獣による輸送を想定する。"},
+ {id:"transoxiana",name:"マー・ワラー・アンナフル街道",region:"中央アジア",level:1,wheelAccess:18,points:[[75.99,39.47],[71.78,40.38],[69.24,41.3],[66.96,39.65],[64.4,39.77],[62.2,37.6]],info:"カシュガル方面からフェルガナ・タシュケント・サマルカンド・ブハラを結ぶ都市間街道網の概略。"},
+ {id:"persian_royal",name:"イラン高原の都市間街道",region:"イラン",level:1,wheelAccess:35,points:[[46.29,38.08],[51.39,35.69],[52.53,29.61],[54.37,31.9],[57.08,30.28],[59.22,32.87]],info:"タブリーズ・レイ/テヘラン周辺・イスファハーン・ヤズド・ケルマーン方面を結ぶ古くからの街道群。"},
+ {id:"anatolia_balkan",name:"アナトリア・バルカン街道",region:"オスマン領",level:1,wheelAccess:48,points:[[28.98,41.01],[26.56,41.68],[23.32,42.7],[21.26,42.0],[19.83,45.25],[16.37,48.21]],info:"イスタンブルからエディルネ・バルカン方面へ向かう主要陸路の概略。道路状態は地域・季節で大きく異なる。"},
+ {id:"levant",name:"レヴァント内陸街道",region:"西アジア",level:1,wheelAccess:34,points:[[35.93,31.95],[36.3,33.51],[36.2,36.2],[38.0,36.2],[40.7,37.2]],info:"ダマスクス・アレッポ・上メソポタミアを結ぶ都市間街道。隊商・駄獣輸送が中心。"},
+ {id:"india_north",name:"北インド都市間街道",region:"インド",level:1,wheelAccess:42,points:[[74.35,31.55],[77.1,28.7],[77.4,27.18],[78.0,25.32],[82.97,25.32],[85.14,25.61],[88.36,22.57]],info:"ラホール・デリー・アーグラ・ガンジス中流域・ベンガル方面を結ぶ古い都市間交通路の概略。後世の大幹線道路の完成形を1500年に遡及させたものではない。"},
+ {id:"india_deccan",name:"デカン高原の街道",region:"インド",level:1,wheelAccess:26,points:[[77.1,28.7],[75.85,22.72],[73.86,18.52],[78.49,17.38],[80.27,13.08]],info:"北インドとデカンの都市・市場を結ぶ地域街道の概略。高原の起伏や河川横断で荷車の条件は変化する。"},
+ {id:"europe_west",name:"西欧都市間街道",region:"西ヨーロッパ",level:1,wheelAccess:58,points:[[-0.1,51.5],[2.35,48.86],[4.84,45.76],[7.26,43.7],[9.19,45.46],[12.5,41.9]],info:"ロンドン・パリ・リヨン・北イタリア・ローマ方面の中世以来の街道網を概略化。古代ローマ道路の全区間が1500年にも同じ規格で維持されていたという意味ではない。"},
+ {id:"europe_central",name:"中欧・ドナウ街道",region:"中欧",level:1,wheelAccess:52,points:[[12.5,41.9],[13.4,46.6],[14.42,50.08],[16.37,48.21],[19.04,47.5],[21.01,52.23]],info:"アルプス北東部・ドナウ流域・中欧の都市を結ぶ街道群の概略。峠や河川渡河点では荷車の通行に制約がある。"},
+ {id:"trans_saharan",name:"サハラ横断隊商路",region:"サハラ",level:1,wheelAccess:0,points:[[-5.4,35.0],[-8.0,25.0],[-8.0,18.0],[-3.0,16.0],[1.4,14.0]],info:"シジルマサ・サハラのオアシス・トンブクトゥ方面を結ぶ隊商路。砂漠横断の主力はラクダで、荷車道ではない。"},
+ {id:"inca_qhapaq",name:"インカ道（カパック・ニャン）",region:"アンデス",level:3,wheelAccess:0,points:[[-77.04,-12.05],[-76.0,-13.5],[-72.0,-13.5],[-71.97,-13.52],[-71.56,-13.53],[-70.0,-15.0],[-69.2,-16.5]],info:"インカ帝国の道路網の代表的な山岳幹線の概略。石敷き・階段・排水施設など高度な整備があったが、車輪車両ではなく徒歩とリャマの隊商を前提とする。"},
+ {id:"inca_coast",name:"インカ道・海岸縦断路",region:"アンデス",level:2,wheelAccess:0,points:[[-79.0,-8.1],[-78.5,-10.7],[-77.04,-12.05],[-76.3,-13.6],[-75.7,-14.8]],info:"アンデス西側の乾燥海岸を南北に結ぶインカ道路網の概略。車輪輸送用ではない。"},
+ {id:"japan_tokaido",name:"日本・東海道筋",region:"日本",level:1,wheelAccess:22,points:[[139.69,35.68],[139.1,35.1],[138.38,34.98],[138.18,34.97],[136.9,35.17],[136.88,35.18],[136.62,34.49],[135.5,34.69]],info:"戦国期の東海道沿いの主要集落を結ぶ道筋の概略。江戸時代の五街道の制度・規格を1500年に遡及させてはいない。"},
+ {id:"japan_sanyo",name:"日本・山陽道筋",region:"日本",level:1,wheelAccess:24,points:[[135.5,34.69],[134.56,34.66],[133.92,34.66],[132.46,34.4],[131.47,34.18],[130.42,33.59]],info:"畿内から瀬戸内沿岸の主要地域を結ぶ古い街道筋の概略。"},
+ {id:"mesoamerican",name:"メソアメリカの堤道・地域道",region:"メソアメリカ",level:2,wheelAccess:0,points:[[-99.13,19.43],[-98.9,19.7],[-98.0,19.8],[-96.7,19.0]],info:"メキシコ盆地周辺の堤道・causeway と地域道の概略。高度な道路施設があっても、荷車用ではなく徒歩交通を中心とする。"}
+];
+const PLAYER_ROADS_KEY="world-dominion-player-roads-v1";
+let playerRoadSegments=[];
+try{playerRoadSegments=JSON.parse(localStorage.getItem(PLAYER_ROADS_KEY)||"[]");if(!Array.isArray(playerRoadSegments))playerRoadSegments=[];}catch(error){playerRoadSegments=[];}
+function savePlayerRoadSegment(name,points,level,wheelAccess=50){
+ if(!Array.isArray(points)||points.length<2)throw new Error("道路には2点以上の座標が必要です。");
+ if(!Number.isInteger(level)||level<0||level>4)throw new Error("道路レベルは0～4で指定してください。");
+ if(level===0)playerRoadSegments=playerRoadSegments.filter(r=>r.name!==name);
+ else playerRoadSegments.push({id:"player-road-"+Date.now(),name:String(name||"プレイヤー道路"),region:"プレイヤー建設",level,wheelAccess:Math.max(0,Math.min(100,Number(wheelAccess)||0)),points:points.map(p=>[Number(p[0]),Number(p[1])])});
+ localStorage.setItem(PLAYER_ROADS_KEY,JSON.stringify(playerRoadSegments));
+ rebuildLandTravelRoadGrid();renderHistoricalRoads();return true;
+}
+function rebuildLandTravelRoadGrid(){
+ const W=1800,H=850,levels=new Uint8Array(W*H),wheels=new Uint8Array(W*H),roads=[...HISTORICAL_ROADS_1500,...playerRoadSegments];
+ const mark=(lon,lat,road)=>{
+  const x=((Math.floor((lon+180)*5)%W)+W)%W,y=Math.max(0,Math.min(H-1,Math.floor((85-lat)*5))),i=y*W+x;
+  if(road.level>levels[i]){levels[i]=road.level;wheels[i]=road.wheelAccess||0;}
+  else if(road.level===levels[i])wheels[i]=Math.max(wheels[i],road.wheelAccess||0);
+ };
+ for(const road of roads)for(let p=1;p<road.points.length;p++){
+  const a=road.points[p-1],b=road.points[p];let dl=b[0]-a[0];if(dl>180)dl-=360;if(dl< -180)dl+=360;
+  const mid=(a[1]+b[1])*.5,km=Math.hypot(dl*111.2*Math.cos(mid*Math.PI/180),(b[1]-a[1])*111.2),steps=Math.max(1,Math.ceil(km/5));
+  for(let n=0;n<=steps;n++){const t=n/steps;mark(a[0]+dl*t,a[1]+(b[1]-a[1])*t,road);}
+ }
+ landTravelRoadLevel=levels;landTravelRoadWheelAccess=wheels;
+}
+function renderHistoricalRoads(){
+ const roads=[...HISTORICAL_ROADS_1500,...playerRoadSegments],line=d3.line().x(d=>projection(d)[0]).y(d=>projection(d)[1]);
+ historicalRoadGroup.selectAll("path.historical-road").data(roads,d=>d.id).join("path")
+  .attr("class",d=>"historical-road road-level-"+d.level).attr("d",d=>line(d.points)).attr("fill","none")
+  .attr("stroke",d=>d.level>=3?"#e8d7a5":d.level===2?"#c9a66b":"#9d835d")
+  .attr("stroke-width",d=>d.level>=3?2.4:d.level===2?1.8:1.2)
+  .attr("stroke-dasharray",d=>d.level===1?"3 3":d.level===2?"6 2":"none")
+  .attr("stroke-opacity",.88).attr("vector-effect","non-scaling-stroke")
+  .each(function(d){d3.select(this).selectAll("title").data([d]).join("title").text(d=>d.name+"（道路レベル "+d.level+"／荷車適性 "+d.wheelAccess+"%）");});
+ historicalRoadGroup.style("display",historicalRoadsEnabled?"":"none");
+}
+window.addPlayerRoadSegment=(name,points,level,wheelAccess=50)=>savePlayerRoadSegment(name,points,level,wheelAccess);
+async function calculateLandTravelCost(){
   const button=document.getElementById("landTravelCostButton");
   button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
   try{
@@ -2139,6 +2206,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    landTravelWaterPenalty=waterPenaltyGrid;
    landTravelTerrainClass=terrainClassGrid;
    landTravelSlope=slopeGrid;
+   rebuildLandTravelRoadGrid();
    landTravelCostGroup.selectAll("*").remove();
    landTravelCostGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
    landTravelCostGroup.style("display",null).raise();
@@ -3386,7 +3454,13 @@ function routeCellScore(node,gridW=1800,unitType="foot"){
  const extraSlopePenalty=unitType==="horse"?Math.min(16,Math.max(0,slope-6)):
   unitType==="camel"?Math.min(18,Math.max(0,slope-8)*1.1):
   unitType==="cart"?Math.min(40,Math.max(0,slope-3)*1.7):0;
- return Math.max(0,Math.min(100,landTravelRouteScores[idx]+waterPenalty*(1-profile.waterResistance)+terrainAdjustment-extraSlopePenalty));
+ const roadLevel=landTravelRoadLevel?landTravelRoadLevel[node]:0;
+ const wheelAccess=landTravelRoadWheelAccess?landTravelRoadWheelAccess[node]:0;
+ const roadBonus=unitType==="foot"?[0,2,4,6,8][roadLevel]:
+  unitType==="horse"?[0,4,8,12,15][roadLevel]:
+  unitType==="camel"?[0,2,4,6,8][roadLevel]:
+  [0,5,10,15,18][roadLevel]*(wheelAccess/100);
+ return Math.max(0,Math.min(100,landTravelRouteScores[idx]+waterPenalty*(1-profile.waterResistance)+terrainAdjustment-extraSlopePenalty+roadBonus));
 }
 function routeDistanceKm(a,b){
  const lat1=(85-(Math.floor(a/1800)+.5)*.2)*Math.PI/180;
@@ -3464,7 +3538,18 @@ async function findLandTradePath(startLonLat,endLonLat,unitType="foot"){
  }
  if(points.length>1)simplified.push(points[points.length-1]);
  let distance=0;for(let i=1;i<points.length;i++){const p=points[i-1],q=points[i],lat=(p[1]+q[1])*.5;let dl=q[0]-p[0];if(dl>180)dl-=360;if(dl< -180)dl+=360;distance+=Math.hypot(dl*111.2*Math.cos(lat*Math.PI/180),(q[1]-p[1])*111.2);}
- return {points:simplified,distanceKm:distance,cost:g[goal],expanded,cells:nodes.length};
+ let roadLevelTotal=0,wheelAccessTotal=0,roadWeightedMultiplier=0;
+ for(const n of nodes){
+  const level=landTravelRoadLevel?landTravelRoadLevel[n]:0,wheel=landTravelRoadWheelAccess?landTravelRoadWheelAccess[n]:0;
+  roadLevelTotal+=level;wheelAccessTotal+=wheel;
+  const multiplier=unitType==="cart"?([.5,.8,1,1.3,1.6][level]*(level===0?1:(.5+.5*wheel/100))):
+   unitType==="horse"?1+level*.08:unitType==="camel"?1+level*.035:1+level*.025;
+  roadWeightedMultiplier+=multiplier;
+ }
+ const averageRoadLevel=nodes.length?roadLevelTotal/nodes.length:0;
+ const averageWheelAccess=nodes.length?wheelAccessTotal/nodes.length:0;
+ const transportMultiplier=nodes.length?roadWeightedMultiplier/nodes.length:1;
+ return {points:simplified,distanceKm:distance,cost:g[goal],expanded,cells:nodes.length,averageRoadLevel,averageWheelAccess,transportMultiplier};
 }
 async function generatePlayerTradeRoute(endPoint){
  const resultEl=document.getElementById("tradeRouteResult"),saveButton=document.getElementById("tradeRouteSave");
@@ -3475,8 +3560,9 @@ async function generatePlayerTradeRoute(endPoint){
   const nameInput=document.getElementById("tradeRouteName");
   if(!nameInput.value.trim())nameInput.value="新規交易路 "+(customTradeRoutes.length+1);
   const profile=TRADE_UNIT_PROFILES[unitType]||TRADE_UNIT_PROFILES.foot;
-  tradeRoutePreview={id:"custom-route-preview",name:nameInput.value.trim(),mode:"land",unitType,carrierLabel:profile.carrierLabel,cargoCapacityKgPerCarrier:profile.cargoCapacityKgPerCarrier,cargoCapacityIndex:profile.cargoCapacityIndex,points:result.points,custom:true};
-  resultEl.textContent="経路を生成しました\n移動手段："+profile.label+"\n積載量目安：1"+profile.carrierLabel+"あたり約"+profile.cargoCapacityKgPerCarrier+"kg（輸送量指数 "+profile.cargoCapacityIndex+"）\n概算距離："+Math.round(result.distanceKm).toLocaleString("ja-JP")+" km\n経路コスト："+Math.round(result.cost).toLocaleString("ja-JP")+"（相対値）\n探索セル："+result.expanded.toLocaleString("ja-JP");
+  const effectiveCapacity=Math.round(profile.cargoCapacityKgPerCarrier*result.transportMultiplier);
+  tradeRoutePreview={id:"custom-route-preview",name:nameInput.value.trim(),mode:"land",unitType,carrierLabel:profile.carrierLabel,cargoCapacityKgPerCarrier:profile.cargoCapacityKgPerCarrier,effectiveCargoCapacityKgPerCarrier:effectiveCapacity,cargoCapacityIndex:profile.cargoCapacityIndex,roadLevel:result.averageRoadLevel,wheelAccess:result.averageWheelAccess,points:result.points,custom:true};
+  resultEl.textContent="経路を生成しました\\n移動手段："+profile.label+"\\n積載量目安：1"+profile.carrierLabel+"あたり約"+profile.cargoCapacityKgPerCarrier+"kg\\n道路補正後の輸送目安：約"+effectiveCapacity+"kg/単位（道路倍率 ×"+result.transportMultiplier.toFixed(2)+"）\\n平均道路レベル："+result.averageRoadLevel.toFixed(2)+"／4（荷車適性 "+Math.round(result.averageWheelAccess)+"%）\\n概算距離："+Math.round(result.distanceKm).toLocaleString("ja-JP")+" km\\n経路コスト："+Math.round(result.cost).toLocaleString("ja-JP")+"（相対値）\\n探索セル："+result.expanded.toLocaleString("ja-JP");
   saveButton.disabled=false;
   renderHistory();
   document.getElementById("status").textContent="陸上交易路の候補を生成しました。名前を確認して保存してください。";
@@ -3487,6 +3573,17 @@ async function generatePlayerTradeRoute(endPoint){
   tradeRouteStage=0;tradeRouteStartPoint=null;renderTradeRoutePickMarkers();
  }
 }
+document.getElementById("historicalRoadToggle").addEventListener("click",()=>{
+ historicalRoadsEnabled=!historicalRoadsEnabled;
+ const button=document.getElementById("historicalRoadToggle");
+ button.textContent=historicalRoadsEnabled?"🛤 1500年の道路網：ON":"🛤 1500年の道路網：OFF";
+ button.classList.toggle("active",historicalRoadsEnabled);
+ if(historicalRoadsEnabled){renderHistoricalRoads();historicalRoadGroup.raise();}
+ else historicalRoadGroup.style("display","none");
+ document.getElementById("status").textContent=historicalRoadsEnabled?
+  "1500年頃の歴史的な官道・街道・隊商路を表示しました。実際の道路幅や全区間の整備状態を示すものではありません。":
+  "歴史的道路網を非表示にしました。";
+});
 document.getElementById("tradeRouteStart").addEventListener("click",()=>{
  if(!landTravelRouteScores){document.getElementById("tradeRouteResult").textContent="先に「陸上通行コストを計算」してください。";return;}
  tradeRoutePicking=true;tradeRouteStage=0;tradeRouteStartPoint=null;tradeRoutePreview=null;
@@ -3580,6 +3677,7 @@ document.getElementById("foundingForm").addEventListener("submit",event=>{
 // 13. HISTORY RENDERING
 // ==========================================
 function renderTrade(){
+ if(historicalRoadsEnabled)renderHistoricalRoads();
  const line=d3.line().x(d=>projection(d)[0]).y(d=>projection(d)[1]);
  const allTradeRoutes=[...tradeNetworks,...customTradeRoutes,...(tradeRoutePreview?[tradeRoutePreview]:[])];
  historyGroup.selectAll("path.trade-route")
@@ -3809,6 +3907,7 @@ function renderHistory(){
  if(showPolities)renderPolities();
  // 生成直後の候補経路は、現在の歴史レイヤー表示が政治・文化でも必ず見せる。
  if(showTrade||tradeRoutePreview)renderTrade();
+ if(historicalRoadsEnabled)renderHistoricalRoads();
 
  // 「交易網」を選択したときだけ、交易路を他の地図レイヤーより前面に表示する。
  if(showTrade)historyGroup.raise();
