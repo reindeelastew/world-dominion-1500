@@ -1947,7 +1947,7 @@ document.getElementById("populationToggle").onclick=async()=>{
     const steps=Math.max(1,Math.ceil(approxKm/5));
     for(let n=0;n<=steps;n++){
      const t=n/steps,lon=a.lon+dLon*t,lat=a.lat+(b.lat-a.lat)*t,cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
-     for(let oy=-18;oy<=18;oy++)for(let ox=-18;ox<=18;ox++){
+     for(let oy=-24;oy<=24;oy++)for(let ox=-24;ox<=24;ox++){
       const gx=(cx+ox+3600)%3600,gy=cy+oy;if(gy<0||gy>=1700)continue;
       const cellLon=(gx+.5)/10-180,cellLat=85-(gy+.5)/10;
       let dx=cellLon-lon;if(dx>180)dx-=360;if(dx< -180)dx+=360;
