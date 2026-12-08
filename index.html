@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.70</title>
+<title>WORLD DOMINION 1.1.71</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.70 · World in 1500
+  Prototype 1.1.71 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -333,6 +333,7 @@ footer{
  <div class="route-builder">
   <div id="tradeRouteStep" class="route-step">通行コストを計算してから、始点と終点を指定してください。</div>
   <input id="tradeRouteName" maxlength="48" placeholder="交易路名（例：サマルカンド＝カシュガル）">
+  <select id="tradeRouteUnit" aria-label="移動手段"><option value="foot">徒歩・徒歩隊商</option><option value="horse">馬・騎馬隊商</option><option value="camel">ラクダ隊商</option><option value="cart">荷車隊商</option></select>
   <button id="tradeRouteStart" type="button">📍 始点・終点を指定</button>
   <button id="tradeRouteSave" type="button" disabled>交易路を保存</button>
   <button id="tradeRouteCancel" type="button">選択をキャンセル</button>
@@ -623,7 +624,7 @@ const demGroup=mapGroup.append("g")
  .attr("class","dem-layer")
  .style("display","none");
 let landTravelCostReady=false;
-let landTravelRouteScores=null,landTravelRouteValid=null;
+let landTravelRouteScores=null,landTravelRouteValid=null,landTravelWaterPenalty=null;
 let customTradeRoutes=[];
 try{customTradeRoutes=JSON.parse(localStorage.getItem('world-dominion-custom-trade-routes-v1')||'[]');if(!Array.isArray(customTradeRoutes))customTradeRoutes=[];}catch(error){customTradeRoutes=[];}
 const riverGroup=mapGroup.append("g")
@@ -1998,7 +1999,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    // 河川を陸上移動の直接ボーナスにはしない。
    // 河川ラスターは上のwaterDistanceの水源としてのみ使い、乾燥度に応じた補給負担の軽減へ反映する。
    // 河岸そのものの通行障害は、標高・傾斜・湿地・過湿の各レイヤーで別に評価する。
-   const scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
+   const scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH),waterPenaltyGrid=new Uint8Array(gridW*gridH);
    // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
    const vegetationPenalty=[60,45,30,5,15,10,5,18,18,14,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
@@ -2071,16 +2072,17 @@ document.getElementById("populationToggle").onclick=async()=>{
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
      // 最近傍の河川・湖沼・オアシスまでの距離を、連続する無補給区間の長さの代理指標にする。
-     // 30kmまではほぼ負担なし。そこから約270kmに向けて緩やかに増え、長い無補給区間ほど負担が増す。
-     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-30)/240));
-     const rawDryStretchPenalty=dryness*44*Math.pow(dryStretchT,1.5);
-     // オアシス間の広い補給圏では、拠点間を補給しながら進めるため無補給ペナルティを軽減。
+     // 水不足は共通の地形ペナルティではなく、移動手段ごとに軽減できる補給負担として保存する。
+     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-35)/265));
      const networkInfluence=(waterCorridorInfluence[index]||0)/255;
-     const dryStretchPenalty=rawDryStretchPenalty*(1-.96*networkInfluence);
-     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/220);
+     const rawDryStretchPenalty=dryness*30*Math.pow(dryStretchT,1.35);
+     const dryStretchPenalty=rawDryStretchPenalty*(1-.42*networkInfluence);
+     waterPenaltyGrid[index]=Math.max(0,Math.min(30,Math.round(dryStretchPenalty)));
+     // 水源の局所ボーナスとオアシス回廊ボーナスは控えめにし、広域への影響を弱める。
+     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/150);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
-     const localWaterBonus=10*waterInfluence*Math.min(1,dryness+.25);
-     const networkBonus=18*networkInfluence*Math.min(1,dryness+.2);
+     const localWaterBonus=3*waterInfluence*Math.min(1,dryness+.2);
+     const networkBonus=5*networkInfluence*Math.min(1,dryness+.15);
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+localWaterBonus+networkBonus)));
      valid[index]=1;
     }
@@ -2130,6 +2132,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    // 自動交易路線探索用に通行適性グリッドを保持する。
    landTravelRouteScores=scores;
    landTravelRouteValid=valid;
+   landTravelWaterPenalty=waterPenaltyGrid;
    landTravelCostGroup.selectAll("*").remove();
    landTravelCostGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
    landTravelCostGroup.style("display",null).raise();
@@ -3358,9 +3361,12 @@ function nearestRouteCell(lon,lat,gridW=1800,gridH=850){
  }
  return best;
 }
-function routeCellScore(node,gridW=1800){
+function routeCellScore(node,gridW=1800,unitType="foot"){
  const x=node%gridW,y=Math.floor(node/gridW),idx=(y*2)*3600+x*2;
- return landTravelRouteValid&&landTravelRouteValid[idx]?landTravelRouteScores[idx]:0;
+ if(!landTravelRouteValid||!landTravelRouteValid[idx])return 0;
+ const waterPenalty=landTravelWaterPenalty?landTravelWaterPenalty[idx]:0;
+ const waterResistance={foot:1,horse:.58,camel:.22,cart:1}[unitType]??1;
+ return Math.max(0,Math.min(100,landTravelRouteScores[idx]+waterPenalty*(1-waterResistance)));
 }
 function routeDistanceKm(a,b){
  const lat1=(85-(Math.floor(a/1800)+.5)*.2)*Math.PI/180;
@@ -3370,7 +3376,7 @@ function routeDistanceKm(a,b){
  const x=dx*.2*111.2*Math.cos((lat1+lat2)/2),y=dy*.2*111.2;
  return Math.hypot(x,y);
 }
-async function findLandTradePath(startLonLat,endLonLat){
+async function findLandTradePath(startLonLat,endLonLat,unitType="foot"){
  if(!landTravelRouteScores||!landTravelRouteValid)throw new Error("先に「陸上通行コストを計算」してください。");
  const W=1800,H=850,N=W*H;
  const start=nearestRouteCell(startLonLat.lon,startLonLat.lat,W,H);
@@ -3402,11 +3408,11 @@ async function findLandTradePath(startLonLat,endLonLat){
   const current=pop();if(closed[current])continue;
   if(current===goal)break;closed[current]=1;expanded++;
   if(expanded%18000===0)await new Promise(resolve=>requestAnimationFrame(resolve));
-  const x=current%W,y=Math.floor(current/W),score=routeCellScore(current);
+  const x=current%W,y=Math.floor(current/W),score=routeCellScore(current,W,unitType);
   for(const [oy,ox] of directions){
    const ny=y+oy;if(ny<0||ny>=H)continue;
    const nx=(x+ox+W)%W,next=ny*W+nx;if(closed[next])continue;
-   const nextScore=routeCellScore(next);
+   const nextScore=routeCellScore(next,W,unitType);
    // validはGBLUの陸地マスク。適性スコアが低いだけの砂漠・高地は通行不能にせず、高コストで通す。
    const nextIndex=(ny*2)*3600+nx*2;
    if(!landTravelRouteValid||!landTravelRouteValid[nextIndex])continue;
@@ -3444,11 +3450,12 @@ async function generatePlayerTradeRoute(endPoint){
  const resultEl=document.getElementById("tradeRouteResult"),saveButton=document.getElementById("tradeRouteSave");
  saveButton.disabled=true;tradeRoutePreview=null;
  try{
-  const result=await findLandTradePath(tradeRouteStartPoint,endPoint);
+  const unitType=document.getElementById("tradeRouteUnit").value;
+  const result=await findLandTradePath(tradeRouteStartPoint,endPoint,unitType);
   const nameInput=document.getElementById("tradeRouteName");
   if(!nameInput.value.trim())nameInput.value="新規交易路 "+(customTradeRoutes.length+1);
-  tradeRoutePreview={id:"custom-route-preview",name:nameInput.value.trim(),mode:"land",points:result.points,custom:true};
-  resultEl.textContent="経路を生成しました\n概算距離："+Math.round(result.distanceKm).toLocaleString("ja-JP")+" km\n経路コスト："+Math.round(result.cost).toLocaleString("ja-JP")+"（相対値）\n探索セル："+result.expanded.toLocaleString("ja-JP");
+  tradeRoutePreview={id:"custom-route-preview",name:nameInput.value.trim(),mode:"land",unitType,points:result.points,custom:true};
+  resultEl.textContent="経路を生成しました\n移動手段："+({foot:"徒歩・徒歩隊商",horse:"馬・騎馬隊商",camel:"ラクダ隊商",cart:"荷車隊商"}[unitType])+"\n概算距離："+Math.round(result.distanceKm).toLocaleString("ja-JP")+" km\n経路コスト："+Math.round(result.cost).toLocaleString("ja-JP")+"（相対値）\n探索セル："+result.expanded.toLocaleString("ja-JP");
   saveButton.disabled=false;
   renderHistory();
   document.getElementById("status").textContent="陸上交易路の候補を生成しました。名前を確認して保存してください。";
@@ -3479,7 +3486,7 @@ document.getElementById("tradeRouteCancel").addEventListener("click",()=>{
 document.getElementById("tradeRouteSave").addEventListener("click",()=>{
  if(!tradeRoutePreview)return;
  const name=document.getElementById("tradeRouteName").value.trim()||"新規交易路 "+(customTradeRoutes.length+1);
- const saved={...tradeRoutePreview,id:"player-trade-"+Date.now(),name,custom:true,info:"プレイヤーが始点と終点を指定し、陸上通行適性グリッドを用いて自動生成した交易路です。\n経路は0.2度格子の近似探索によるものです。",region:"プレイヤー作成",confidence:"simulation"};
+ const saved={...tradeRoutePreview,id:"player-trade-"+Date.now(),name,custom:true,info:"プレイヤーが始点と終点・移動手段を指定し、地理的通行適性と移動手段別の水不足耐性を用いて自動生成した交易路です。\n経路は0.2度格子の近似探索によるものです。",region:"プレイヤー作成",confidence:"simulation"};
  customTradeRoutes.push(saved);
  try{localStorage.setItem("world-dominion-custom-trade-routes-v1",JSON.stringify(customTradeRoutes));}
  catch(error){document.getElementById("tradeRouteResult").textContent="保存できませんでした。端末の保存容量を確認してください。";return;}
