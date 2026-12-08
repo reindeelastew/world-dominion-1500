@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.82 · World in 1500
+  Prototype 1.1.83 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -878,12 +878,12 @@ async function renderTerrainForCurrentView(){
  }
  const srcW=terrainSourceImage.naturalWidth,srcH=terrainSourceImage.naturalHeight;
  let minSourceY=Infinity,maxSourceY=-Infinity;
- // 表示範囲の緯度だけを求める。経度は周期的なので全幅を使う。
+ // 表示範囲の緯度を調べ、必要な南北範囲だけを切り出す。
  for(let gy=0;gy<=32;gy++)for(let gx=0;gx<=8;gx++){
-  const geo=projection.invert([
+  const geo=fastEquirectangularInvert(
    mapMinX+(mapMaxX-mapMinX)*gx/8,
    mapMinY+(mapMaxY-mapMinY)*gy/32
-  ]);
+  );
   if(!geo||!Number.isFinite(geo[1]))continue;
   const lat=geo[1];
   if(lat < -85||lat > 85)continue;
@@ -896,22 +896,52 @@ async function renderTerrainForCurrentView(){
  const sourceTop=Math.max(0,Math.floor(minSourceY)-3);
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
  const sourceCropHeight=sourceBottom-sourceTop+1;
- // 元のGBLU解像度を維持する。画面サイズに合わせた縮小は行わない。
- const cropWidth=srcW;
- const cropHeight=sourceCropHeight;
+
+ // 出力画像の解像度を先に決める。中間Canvasは出力の最大2倍までとし、
+ // 元画像全幅・全高の巨大なRGBAバッファを作らない。
+ const outputScale=renderQualityScale();
+ const outW=Math.max(1,Math.floor(width*outputScale));
+ const outH=Math.max(1,Math.floor(height*outputScale));
+ const cropWidth=Math.max(1,Math.min(srcW,Math.ceil(outW*2)));
+ const cropHeight=Math.max(1,Math.min(sourceCropHeight,Math.ceil(outH*2)));
+
+ // 経度方向も表示範囲だけを切り出す。日付変更線をまたぐ場合は
+ // 元画像の右端と左端を連結して、地理座標の連続性を保つ。
+ const lonSpan=(mapMaxX-mapMinX)/EQUIRECTANGULAR_SCALE*180/Math.PI;
+ const rawLonMin=(mapMinX-width/2)/EQUIRECTANGULAR_SCALE*180/Math.PI;
+ const fullLongitude=lonSpan>=359.999;
+ const cropLonStart=fullLongitude?-180:rawLonMin;
+ const sourceStartX=fullLongitude?0:(((rawLonMin+180)/360*srcW)%srcW+srcW)%srcW;
+ const sourceSpanX=fullLongitude?srcW:Math.max(1e-6,lonSpan/360*srcW);
+
  const cropCanvas=document.createElement("canvas");
  cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
  const cropContext=cropCanvas.getContext("2d",{willReadFrequently:true});
+ if(!cropContext)throw new Error("GBLU切り出しCanvasを作成できません");
  cropContext.imageSmoothingEnabled=false;
- cropContext.drawImage(terrainSourceImage,
-  0,sourceTop,srcW,sourceCropHeight,
-  0,0,cropWidth,cropHeight);
+ if(fullLongitude){
+  cropContext.drawImage(terrainSourceImage,
+   0,sourceTop,srcW,sourceCropHeight,
+   0,0,cropWidth,cropHeight);
+ }else{
+  let remaining=sourceSpanX,sourceX=sourceStartX,destX=0;
+  while(remaining>1e-6){
+   const segmentWidth=Math.min(remaining,srcW-sourceX);
+   const destWidth=segmentWidth/sourceSpanX*cropWidth;
+   cropContext.drawImage(terrainSourceImage,
+    sourceX,sourceTop,segmentWidth,sourceCropHeight,
+    destX,0,destWidth,cropHeight);
+   remaining-=segmentWidth;
+   destX+=destWidth;
+   sourceX=0;
+  }
+ }
  const cropPixels=cropContext.getImageData(0,0,cropWidth,cropHeight).data;
- // 2倍解像度で描画し、表示時に縮小することで分類境界の斜め部分をアンチエイリアスする。
- const outputScale=renderQualityScale(),outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale));
+
  const outputCanvas=document.createElement("canvas");
  outputCanvas.width=outW;outputCanvas.height=outH;
  const outputContext=outputCanvas.getContext("2d");
+ if(!outputContext)throw new Error("GBLU出力Canvasを作成できません");
  const output=outputContext.createImageData(outW,outH),dst=output.data;
  const mapSpanX=mapMaxX-mapMinX,mapSpanY=mapMaxY-mapMinY;
  for(let y=0;y<outH;y++){
@@ -924,14 +954,20 @@ async function renderTerrainForCurrentView(){
    const mapX=mapMinX+(x+.5)/outW*mapSpanX;
    const geo=fastEquirectangularInvert(mapX,mapY);
    if(!geo)continue;
-   const lon=((geo[0]+180)%360+360)%360-180,lat=geo[1];
+   const rawLon=geo[0];
+   const lon=((rawLon+180)%360+360)%360-180,lat=geo[1];
    if(lat < -85||lat > 85)continue;
    const isZealandLand=isInsideZealand(lon,lat);
    if(!isZealandLand&&lon>=9&&lon<=30&&lat>=54&&lat<=66&&isInsideBalticSea(lon,lat))continue;
-   const sourceX=Math.min(srcW-1,Math.max(0,Math.floor((lon+180)/360*srcW)));
    const sourceY=(85-lat)/170*srcH-.5;
    if(sourceY<sourceTop-.5||sourceY>sourceBottom+.5)continue;
-   const cropX=Math.min(cropWidth-1,Math.floor(sourceX/srcW*cropWidth));
+   let cropX;
+   if(fullLongitude){
+    cropX=Math.floor((lon+180)/360*cropWidth);
+   }else{
+    cropX=Math.floor((rawLon-cropLonStart)/lonSpan*cropWidth);
+   }
+   cropX=Math.max(0,Math.min(cropWidth-1,cropX));
    const cropY=Math.max(0,Math.min(cropHeight-1,
     Math.floor((sourceY+.5-sourceTop)/sourceCropHeight*cropHeight)));
    const rawSampleIndex=cropPixels[(cropY*cropWidth+cropX)*4];
@@ -945,9 +981,7 @@ async function renderTerrainForCurrentView(){
  }
  if(renderToken!==terrainRenderToken)return false;
  outputContext.putImageData(output,0,0);
- // iPad SafariではSVG imageのhref設定後に画像デコード・描画が遅れて完了し、
- // その間に次のタッチ移動が始まると古い表示範囲のラスタが後から現れることがある。
- // DOMへ差し替える前に画像を先行デコードし、待機中に表示範囲が変わっていれば破棄する。
+ // 出力画像は画面解像度に抑えた後でエンコードし、古い表示範囲の結果は破棄する。
  const rasterDataUrl=outputCanvas.toDataURL("image/png");
  const decodedRaster=new Image();
  decodedRaster.src=rasterDataUrl;
@@ -969,13 +1003,10 @@ async function renderTerrainForCurrentView(){
   .attr("preserveAspectRatio","none")
   .attr("href",rasterDataUrl)
   .attr("pointer-events","none");
- // 地形グループの順序は変更しない。初期配置で気候・標高レイヤーより下にある。
- // ここでraise()すると、ズーム後の再描画時に環境レイヤーを覆ってしまう。
  if(riversEnabled)riverGroup.raise();
  mapGroup.selectAll("g.terrain-boundaries").remove();
  return true;
 }
-
 async function loadTerrain(){
  if(terrainReady){
   renderTerrainForCurrentView();
