@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.80 · World in 1500
+  Prototype 1.1.81 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -540,6 +540,15 @@ document.getElementById("renderQuality").addEventListener("change",event=>{
 const projection=d3.geoEquirectangular()
  .scale(190).translate([width/2,height/2])
  .clipExtent([[0,0],[width,height]]);
+// 正距円筒図法の逆変換を四則演算で行う。大量のラスターピクセル処理用。
+const EQUIRECTANGULAR_SCALE=190;
+function fastEquirectangularInvert(x,y){
+ const radiansToDegrees=180/Math.PI;
+ return [
+  (x-width/2)/EQUIRECTANGULAR_SCALE*radiansToDegrees,
+  (height/2-y)/EQUIRECTANGULAR_SCALE*radiansToDegrees
+ ];
+}
 const path=d3.geoPath(projection);
 
 svg.attr("viewBox",`0 0 ${width} ${height}`)
@@ -595,19 +604,19 @@ syncWorldCopies();
 updateWorldCopyTransforms(d3.zoomIdentity);
 // 地図内容の更新をフレーム単位で集約する。ドラッグ中は複製地図の再生成を止め、
 // 操作終了後に最新のズーム変換を使って一度だけ同期する。
-let mapGestureActive=false,worldCopySyncPending=false,worldCopySyncFrame=0;
+let mapGestureActive=false,worldCopySyncPending=false,worldCopySyncTimer=0;
 function scheduleWorldCopySync(){
  worldCopySyncPending=true;
- if(mapGestureActive||worldCopySyncFrame)return;
- worldCopySyncFrame=requestAnimationFrame(()=>{
-  worldCopySyncFrame=0;
+ if(mapGestureActive||worldCopySyncTimer)return;
+ // UIの連続更新を短時間まとめ、同じフレームでの全DOM複製を何度も行わない。
+ worldCopySyncTimer=setTimeout(()=>{
+  worldCopySyncTimer=0;
   if(mapGestureActive)return;
   if(!worldCopySyncPending)return;
   worldCopySyncPending=false;
   syncWorldCopies();
-  // 非同期の地形・河川レイヤー更新後も、複製側を必ず現在位置に合わせる。
   updateWorldCopyTransforms(d3.zoomTransform(svg.node()));
- });
+ },120);
 }
 const worldCopyObserver=new MutationObserver(records=>{
  const relevant=records.some(record=>!(record.target===rootGroup.node()&&record.type==="attributes"&&record.attributeName==="transform"));
@@ -888,7 +897,7 @@ async function renderTerrainForCurrentView(){
  const sourceBottom=Math.min(srcH-1,Math.ceil(maxSourceY)+3);
  const sourceCropHeight=sourceBottom-sourceTop+1;
  // 元のGBLU解像度を維持する。画面サイズに合わせた縮小は行わない。
- const cropWidth=Math.max(1,Math.floor(srcW*renderQualityScale()));
+ const cropWidth=srcW;
  const cropHeight=sourceCropHeight;
  const cropCanvas=document.createElement("canvas");
  cropCanvas.width=cropWidth;cropCanvas.height=cropHeight;
@@ -913,7 +922,7 @@ async function renderTerrainForCurrentView(){
   const mapY=mapMinY+(y+.5)/outH*mapSpanY;
   for(let x=0;x<outW;x++){
    const mapX=mapMinX+(x+.5)/outW*mapSpanX;
-   const geo=projection.invert([mapX,mapY]);
+   const geo=fastEquirectangularInvert(mapX,mapY);
    if(!geo)continue;
    const lon=((geo[0]+180)%360+360)%360-180,lat=geo[1];
    if(lat < -85||lat > 85)continue;
@@ -1431,7 +1440,7 @@ checkStoredGblu();
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
   for(let y=0;y<outH;y++){
    for(let x=0;x<outW;x++){
-    const geo=projection.invert([(x+.5)/outputScale,(y+.5)/outputScale]);if(!geo)continue;
+    const geo=fastEquirectangularInvert((x+.5)/outputScale,(y+.5)/outputScale);
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)/360*3600)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
@@ -1723,7 +1732,7 @@ async function renderPopulationRaster(){
  for(let y=0;y<height;y++){
   if(y%8===0){if(token!==populationRenderToken)return false;await new Promise(resolve=>requestAnimationFrame(resolve));}
   for(let x=0;x<width;x++){
-   const geo=projection.invert([x+.5,y+.5]);if(!geo)continue;
+   const geo=fastEquirectangularInvert(x+.5,y+.5);if(!geo)continue;
    const lon=geo[0],lat=geo[1];if(lon< -180||lon>180||lat< -85||lat>85)continue;
    const sx=Math.min(719,Math.max(0,Math.floor((lon+180)*2))),sy=Math.min(359,Math.max(0,Math.floor((90-lat)*2)));
    const count=populationSimulationValues[sy*720+sx],cellArea=3091.1*Math.max(.015,Math.cos(lat*Math.PI/180));
@@ -2264,7 +2273,7 @@ async function calculateLandTravelCost(){
   for(let y=0;y<outH;y++){
    if(y%8===0){if(token!==demRenderToken)return false;await new Promise(resolve=>requestAnimationFrame(resolve));}
    for(let x=0;x<outW;x++){
-    const geo=projection.invert([(x+.5)/qualityScale,(y+.5)/qualityScale]);if(!geo)continue;
+    const geo=fastEquirectangularInvert((x+.5)/qualityScale,(y+.5)/qualityScale);
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)*10)));
