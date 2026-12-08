@@ -297,7 +297,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.52 · World in 1500
+  Prototype 1.1.53 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1906,12 +1906,15 @@ document.getElementById("populationToggle").onclick=async()=>{
      const slopePenalty=slope<=2?0:slope<=6?(slope-2)*5:slope<=12?20+(slope-6)*6:slope<=20?56+(slope-12)*4:slope<=30?88+(slope-20)*1.1:Math.min(100,99+(slope-30)*.08);
      const terrainPenalty=terrainCode<=5?0:terrainCode<=8?12:terrainCode<=11?25:terrainCode<=14?42:terrainCode<=17?62:terrainCode<=20?82:95;
      const reliefPenalty=elevationPenalty*.55+slopePenalty*.30+terrainPenalty*.15;
-     const climatePenalty=thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45;
-     const vegetationFriction=vegetationPenalty[vegetation]??30;
-     const wetnessPenalty=annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015);
+     // 標高以外の環境障害も交易・徒歩移動を大きく左右する。中程度の不利を埋没させない非線形補正。
+     const amplifyEnvironmentalPenalty=p=>Math.min(100,100*Math.pow(Math.max(0,p)/100,.78));
+     const climatePenalty=amplifyEnvironmentalPenalty(thermalPenalty(adjustedTemp)*.55+precipitationPenalty(annualRain)*.45);
+     const vegetationFriction=amplifyEnvironmentalPenalty(vegetationPenalty[vegetation]??30);
+     const wetnessPenalty=amplifyEnvironmentalPenalty(annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015));
      let wetlandFriction=0;
-     if(wetlandPixels){const wc=wetlandPixels[gi],wf=wetlandPixels[gi+1];if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=cf*Math.min(1,wf/100);}}
-     const totalPenalty=reliefPenalty*.42+climatePenalty*.23+vegetationFriction*.23+wetnessPenalty*.04+wetlandFriction*.08;
+     if(wetlandPixels){const wc=wetlandPixels[gi],wf=wetlandPixels[gi+1];if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=amplifyEnvironmentalPenalty(cf*Math.min(1,wf/100));}}
+     // 起伏35%、気候25%、植生25%、過湿8%、湿地7%。環境要因を以前より重く評価。
+     const totalPenalty=reliefPenalty*.35+climatePenalty*.25+vegetationFriction*.25+wetnessPenalty*.08+wetlandFriction*.07;
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty)));
      valid[index]=1;
     }
