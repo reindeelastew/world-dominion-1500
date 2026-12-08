@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.60</title>
+<title>WORLD DOMINION 1.1.61</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.60 · World in 1500
+  Prototype 1.1.61 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1881,10 +1881,15 @@ document.getElementById("populationToggle").onclick=async()=>{
     [25.52,29.20],[28.35,28.90],[27.06,27.06],[28.50,25.50],[30.55,25.44],
     [23.30,24.18],[24.50,29.75],[21.29,29.14],[9.50,30.13],[10.17,24.96],
     [13.92,25.92],[4.20,31.28],[-0.28,27.87],[7.99,16.97],[12.92,18.68],
-    // 中央アジア・タリム盆地・シルクロードのオアシス
-    [62.20,37.60],[64.40,39.77],[66.96,39.65],[60.36,41.38],
-    [69.24,41.30],[75.99,39.47],[89.19,42.95],[94.66,40.14],
-    [77.25,38.42],[79.93,37.11],
+    // 河西回廊：黄河西方から敦煌・哈密へ続く歴史的な補給拠点
+    [103.83,36.06],[102.64,37.93],[100.45,38.93],[98.49,39.73],
+    [94.66,40.14],[93.51,42.83],
+    // タリム盆地南北縁：トルファン・クチャ・アクス・カシュガル・ホータン
+    [89.19,42.95],[86.15,41.76],[82.96,41.72],[80.26,41.17],
+    [75.99,39.47],[77.25,38.42],[79.93,37.11],
+    // フェルガナ盆地・トランスオクシアナのオアシス網
+    [71.78,40.38],[69.24,41.30],[66.96,39.65],[64.40,39.77],
+    [62.20,37.60],[60.36,41.38],
     // 主要淡水湖の沿岸代表地点（湖心ではなく岸辺を指定）
     [14.05,13.55], // チャド湖
     [31.80,-1.00],[33.20,-1.20],[34.00,-0.50], // ヴィクトリア湖
@@ -2040,15 +2045,17 @@ document.getElementById("populationToggle").onclick=async()=>{
      // 乾燥地では水源から遠いほど補給・家畜用水の負担が増す。湿潤地にはほぼ適用しない。
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
-     // 河川・湖沼・オアシスには周囲へ広がる水源影響圏を設定する。
-     // 中心で最大、120kmの外縁へ向けて滑らかに弱まり、乾燥ペナルティを緩和する。
-     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/120);
+     // 河川・湖沼・オアシスの水源影響圏。交易隊の補給圏として180kmまで滑らかに評価する。
+     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/180);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
      const baseWaterAccessPenalty=dryness*Math.min(60,Math.max(0,(waterDistanceKm-8)/72)*60);
-     const waterAccessPenalty=baseWaterAccessPenalty*(1-.72*waterInfluence);
-     // 水源影響圏そのものにも小さな適性ボーナスを付け、オアシス間の回廊をつなげる。
-     const localWaterBonus=12*waterInfluence*Math.min(1,dryness+.25);
-     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-waterAccessPenalty+riverBonus[index]+localWaterBonus)));
+     // 水源圏内では水不足の負担を大幅に軽減。砂漠を一律に通行不能扱いしない。
+     const waterAccessPenalty=baseWaterAccessPenalty*(1-.88*waterInfluence);
+     // オアシスは水の確保だけでなく、隊商の休息・家畜の維持・物資補給を支える。
+     // 局所ボーナスに加え、乾燥地の環境減点そのものも一部緩和する。
+     const localWaterBonus=18*waterInfluence*Math.min(1,dryness+.25);
+     const oasisCorridorRelief=18*waterInfluence*Math.min(1,dryness+.25);
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-waterAccessPenalty+riverBonus[index]+localWaterBonus+oasisCorridorRelief)));
      valid[index]=1;
     }
    }
