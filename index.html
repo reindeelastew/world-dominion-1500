@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.92</title>
+<title>WORLD DOMINION 1.1.93</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.92 · World in 1500
+  Prototype 1.1.93 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1540,13 +1540,16 @@ checkStoredGblu();
   // 画面切り出し画像を<use>で複製すると、日付変更線で別コピーの切れ端が重なるため。
   const baseOutputScale=(climateMode==="carrying_capacity"||climateMode.startsWith("agriculture")||climateMode.startsWith("horse"))?1:2;
   const outputScale=baseOutputScale*renderQualityScale();
-  const outW=Math.max(1,Math.floor(width*outputScale)),outH=Math.max(1,Math.floor(height*outputScale));
+  // 正距円筒図法の実ワールド幅に合わせる。SVG複製周期(widthではなく2π×scale)との差分が
+  // 日付変更線で隣接画像と重なり、細い縦線になるのを防ぐ。
+  const worldMinX=(width-worldMapWidth)/2;
+  const outW=Math.max(1,Math.floor(worldMapWidth*outputScale)),outH=Math.max(1,Math.floor(height*outputScale));
   const canvas=document.createElement("canvas");canvas.width=outW;canvas.height=outH;
   const ctx=canvas.getContext("2d"),image=ctx.createImageData(outW,outH),dst=image.data;
   for(let y=0;y<outH;y++){
    if(y%8===0){if(renderToken!==climateRasterRenderToken)return;await new Promise(resolve=>requestAnimationFrame(resolve));}
    for(let x=0;x<outW;x++){
-    const geo=fastEquirectangularInvert((x+.5)/outputScale,(y+.5)/outputScale);
+    const geo=fastEquirectangularInvert(worldMinX+(x+.5)/outputScale,(y+.5)/outputScale);
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)/360*3600)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
@@ -1569,7 +1572,7 @@ checkStoredGblu();
   ctx.putImageData(image,0,0);
   const url=await canvasToDecodedBlobUrl(canvas,"気候レイヤー");
   if(renderToken!==climateRasterRenderToken){URL.revokeObjectURL(url);return;}
-  installManagedRasterImage(climateGroup,"climate",null,url,{x:0,y:0,width,height,preserveAspectRatio:"none"});
+  installManagedRasterImage(climateGroup,"climate",null,url,{x:worldMinX,y:0,width:worldMapWidth,height,preserveAspectRatio:"none"});
   climateGroup.raise();if(riversEnabled)riverGroup.raise();updateClimateLegend();
  }
  function updateClimateLegend(){
