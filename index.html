@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.69</title>
+<title>WORLD DOMINION 1.1.70</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.69 · World in 1500
+  Prototype 1.1.70 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1947,13 +1947,13 @@ document.getElementById("populationToggle").onclick=async()=>{
     const steps=Math.max(1,Math.ceil(approxKm/5));
     for(let n=0;n<=steps;n++){
      const t=n/steps,lon=a.lon+dLon*t,lat=a.lat+(b.lat-a.lat)*t,cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
-     for(let oy=-8;oy<=8;oy++)for(let ox=-8;ox<=8;ox++){
+     for(let oy=-18;oy<=18;oy++)for(let ox=-18;ox<=18;ox++){
       const gx=(cx+ox+3600)%3600,gy=cy+oy;if(gy<0||gy>=1700)continue;
       const cellLon=(gx+.5)/10-180,cellLat=85-(gy+.5)/10;
       let dx=cellLon-lon;if(dx>180)dx-=360;if(dx< -180)dx+=360;
       const km=Math.hypot(dx*111.2*Math.cos(lat*Math.PI/180),(cellLat-lat)*111.2);
-      if(km>88)continue;
-      const t= Math.max(0,1-km/88),influence=Math.round(255*t*t*(3-2*t)),idx=gy*gridW+gx;
+      if(km>180)continue;
+      const t=Math.max(0,1-km/180),influence=Math.round(255*t*t*(3-2*t)),idx=gy*gridW+gx;
       if(influence>waterCorridorInfluence[idx])waterCorridorInfluence[idx]=influence;
      }
     }
@@ -2071,16 +2071,16 @@ document.getElementById("populationToggle").onclick=async()=>{
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
      // 最近傍の河川・湖沼・オアシスまでの距離を、連続する無補給区間の長さの代理指標にする。
-     // 18kmまではほぼ負担なし。そこから約180kmに向けて非線形に増え、長い乾燥区間ほど急激に厳しくなる。
-     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-18)/162));
-     const rawDryStretchPenalty=dryness*76*Math.pow(dryStretchT,1.8);
-     // オアシス間の連続回廊上では、拠点間を補給しながら進めるため無補給ペナルティを大幅に軽減。
+     // 30kmまではほぼ負担なし。そこから約270kmに向けて緩やかに増え、長い無補給区間ほど負担が増す。
+     const dryStretchT=Math.max(0,Math.min(1,(waterDistanceKm-30)/240));
+     const rawDryStretchPenalty=dryness*44*Math.pow(dryStretchT,1.5);
+     // オアシス間の広い補給圏では、拠点間を補給しながら進めるため無補給ペナルティを軽減。
      const networkInfluence=(waterCorridorInfluence[index]||0)/255;
      const dryStretchPenalty=rawDryStretchPenalty*(1-.96*networkInfluence);
-     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/120);
+     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/220);
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
-     const localWaterBonus=8*waterInfluence*Math.min(1,dryness+.25);
-     const networkBonus=24*networkInfluence*Math.min(1,dryness+.2);
+     const localWaterBonus=10*waterInfluence*Math.min(1,dryness+.25);
+     const networkBonus=18*networkInfluence*Math.min(1,dryness+.2);
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+localWaterBonus+networkBonus)));
      valid[index]=1;
     }
