@@ -1918,13 +1918,16 @@ const PLAYER_ROADS_KEY="world-dominion-player-roads-v1";
 let playerRoadSegments=[];
 try{playerRoadSegments=JSON.parse(localStorage.getItem(PLAYER_ROADS_KEY)||"[]");if(!Array.isArray(playerRoadSegments))playerRoadSegments=[];}catch(error){playerRoadSegments=[];}
 function savePlayerRoadSegment(name,points,level,wheelAccess=50){
- if(!Array.isArray(points)||points.length<2)throw new Error("道路には2点以上の座標が必要です。");
  if(!Number.isInteger(level)||level<0||level>4)throw new Error("道路レベルは0～4で指定してください。");
  if(level===0)playerRoadSegments=playerRoadSegments.filter(r=>r.name!==name);
- else playerRoadSegments.push({id:"player-road-"+Date.now(),name:String(name||"プレイヤー道路"),region:"プレイヤー建設",level,wheelAccess:Math.max(0,Math.min(100,Number(wheelAccess)||0)),points:points.map(p=>[Number(p[0]),Number(p[1])])});
+ else{
+  if(!Array.isArray(points)||points.length<2)throw new Error("道路には2点以上の座標が必要です。");
+  playerRoadSegments.push({id:"player-road-"+Date.now()+"-"+playerRoadSegments.length,name:String(name||"プレイヤー道路"),region:"プレイヤー建設",level,wheelAccess:Math.max(0,Math.min(100,Number(wheelAccess)||0)),points:points.map(p=>[Number(p[0]),Number(p[1])])});
+ }
  localStorage.setItem(PLAYER_ROADS_KEY,JSON.stringify(playerRoadSegments));
  rebuildLandTravelRoadGrid();renderHistoricalRoads();return true;
 }
+window.removePlayerRoadSegment=name=>savePlayerRoadSegment(name,[],0);
 function rebuildLandTravelRoadGrid(){
  const W=1800,H=850,levels=new Uint8Array(W*H),wheels=new Uint8Array(W*H),roads=[...HISTORICAL_ROADS_1500,...playerRoadSegments];
  const mark=(lon,lat,road)=>{
