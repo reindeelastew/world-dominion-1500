@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.62</title>
+<title>WORLD DOMINION 1.1.63</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.62 · World in 1500
+  Prototype 1.1.63 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1871,8 +1871,10 @@ document.getElementById("populationToggle").onclick=async()=>{
    if(wetlandBlobAvailable)await loadWetland();
    // 河川・湖沼の中心線からの距離を作成。乾燥地では水源から遠いほど補給制約を強く評価する。
    await prepareRiverIrrigationRaster();
-   const gridW=3600,gridH=1700,gridSize=gridW*gridH,waterDistance=new Uint8Array(gridSize);
-   waterDistance.fill(255);
+   const gridW=3600,gridH=1700,gridSize=gridW*gridH,waterDistance=new Uint16Array(gridSize);
+   // 1.1.62以前はUint8Arrayの上限255（約28km）で距離が飽和し、乾燥地の大半が最大ペナルティになっていた。
+   // Uint16Arrayに拡張し、数百km先まで水源距離を保持する。
+   waterDistance.fill(65535);
    for(let i=0;i<gridSize;i++)if(riverIrrigationPixels&&riverIrrigationPixels[i]>18)waterDistance[i]=0;
    // 河川データに載らない歴史的オアシスと主要淡水湖の沿岸を補助水源として登録。
    // 座標は水源の代表地点。湖は湖心ではなく、利用可能な沿岸側の代表地点を置く。
@@ -1920,7 +1922,7 @@ document.getElementById("populationToggle").onclick=async()=>{
       const b=waterDistance[up+(x===0?gridW-1:x-1)]+diagonal;if(b<d)d=b;
       const c=waterDistance[up+(x===gridW-1?0:x+1)]+diagonal;if(c<d)d=c;
      }
-     waterDistance[i]=Math.min(255,d);
+     waterDistance[i]=Math.min(65535,d);
     }
    }
    for(let y=gridH-1;y>=0;y--){
@@ -1937,7 +1939,7 @@ document.getElementById("populationToggle").onclick=async()=>{
       const b=waterDistance[down+(x===0?gridW-1:x-1)]+diagonal;if(b<d)d=b;
       const c=waterDistance[down+(x===gridW-1?0:x+1)]+diagonal;if(c<d)d=c;
      }
-     waterDistance[i]=Math.min(255,d);
+     waterDistance[i]=Math.min(65535,d);
     }
    }
    // 大河川沿いは水・食料・水運・集落へのアクセスが得やすいため、河川回廊ボーナスを付与。
