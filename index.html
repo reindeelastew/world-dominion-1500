@@ -297,7 +297,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.54 · World in 1500
+  Prototype 1.1.55 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1847,12 +1847,48 @@ document.getElementById("populationToggle").onclick=async()=>{
    await prepareAgricultureInputs();
    await checkStoredWetland();
    if(wetlandBlobAvailable)await loadWetland();
+   // 河川・湖沼の中心線からの距離を作成。乾燥地では水源から遠いほど補給制約を強く評価する。
+   await prepareRiverIrrigationRaster();
+   const gridW=3600,gridH=1700,gridSize=gridW*gridH,waterDistance=new Uint8Array(gridSize);
+   waterDistance.fill(255);
+   for(let i=0;i<gridSize;i++)if(riverIrrigationPixels&&riverIrrigationPixels[i]>18)waterDistance[i]=0;
+   // 2パスの近似距離変換。0.1度格子で最大約25セルまでを扱い、iPadでもメモリを抑える。
+   for(let y=0;y<gridH;y++){
+    if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+    const row=y*gridW;
+    for(let x=0;x<gridW;x++){
+     const i=row+x;let d=waterDistance[i];
+     const left=waterDistance[row+(x===0?gridW-1:x-1)]+10;if(left<d)d=left;
+     if(y>0){
+      const up=(y-1)*gridW;
+      const a=waterDistance[up+x]+10;if(a<d)d=a;
+      const b=waterDistance[up+(x===0?gridW-1:x-1)]+14;if(b<d)d=b;
+      const c=waterDistance[up+(x===gridW-1?0:x+1)]+14;if(c<d)d=c;
+     }
+     waterDistance[i]=Math.min(255,d);
+    }
+   }
+   for(let y=gridH-1;y>=0;y--){
+    if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+    const row=y*gridW;
+    for(let x=gridW-1;x>=0;x--){
+     const i=row+x;let d=waterDistance[i];
+     const right=waterDistance[row+(x===gridW-1?0:x+1)]+10;if(right<d)d=right;
+     if(y<gridH-1){
+      const down=(y+1)*gridW;
+      const a=waterDistance[down+x]+10;if(a<d)d=a;
+      const b=waterDistance[down+(x===0?gridW-1:x-1)]+14;if(b<d)d=b;
+      const c=waterDistance[down+(x===gridW-1?0:x+1)]+14;if(c<d)d=c;
+     }
+     waterDistance[i]=Math.min(255,d);
+    }
+   }
    // 大河川沿いは水・食料・水運・集落へのアクセスが得やすいため、河川回廊ボーナスを付与。
    let riverFeatures=[];
    try{const riverData=await fetchRiverDataset("50m");riverFeatures=(riverData.features||[]).filter(f=>f.properties?.featurecla==="River");}
    catch(error){console.warn("河川ボーナス用データを読み込めません:",error);}
    // 元データと同じ0.1度格子（約11km・赤道付近）で計算する。
-   const gridW=3600,gridH=1700,scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH),riverBonus=new Uint8Array(gridW*gridH);
+   const scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH),riverBonus=new Uint8Array(gridW*gridH);
    const markRiverLine=(coords,baseBonus)=>{
     if(!Array.isArray(coords)||coords.length<2)return;
     for(let i=1;i<coords.length;i++){
@@ -1949,8 +1985,13 @@ document.getElementById("populationToggle").onclick=async()=>{
      // 地形30%、気候28%、植生25%、過湿9%、湿地8%。平均で悪条件が薄まらないよう総減点を非線形に増幅。
      const weightedPenalty=reliefPenalty*.30+climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09+wetlandFriction*.08;
      const totalPenalty=Math.min(100,100*Math.pow(Math.max(0,weightedPenalty)/100,.72));
-     // 河川沿いは最大+30。乾燥地全体を容易にはせず、河川回廊の相対的優位を表現。
-     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty+riverBonus[index])));
+     // 乾燥地では水源から遠いほど補給・家畜用水の負担が増す。湿潤地にはほぼ適用しない。
+     const dryness=annualRain<=100?1:annualRain<=250?.90:annualRain<=500?.70:annualRain<=800?.42:annualRain<=1200?.16:0;
+     const waterDistanceKm=waterDistance[index]*1.112;
+     const waterAccessPenalty=dryness*Math.min(45,Math.max(0,(waterDistanceKm-15)/105)*45);
+     // 河川回廊ボーナスに加え、湖沼・河川近傍の水源アクセスも小幅に加点。
+     const localWaterBonus=Math.max(0,10*(1-waterDistanceKm/35));
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-waterAccessPenalty+riverBonus[index]+localWaterBonus)));
      valid[index]=1;
     }
    }
