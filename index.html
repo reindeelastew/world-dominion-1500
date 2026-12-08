@@ -3502,7 +3502,7 @@ document.getElementById("foundingForm").addEventListener("submit",event=>{
 // ==========================================
 function renderTrade(){
  const line=d3.line().x(d=>projection(d)[0]).y(d=>projection(d)[1]);
- const allTradeRoutes=[...tradeNetworks,...customTradeRoutes];
+ const allTradeRoutes=[...tradeNetworks,...customTradeRoutes,...(tradeRoutePreview?[tradeRoutePreview]:[])];
  historyGroup.selectAll("path.trade-route")
   .data(allTradeRoutes,d=>d.id)
   .join("path")
