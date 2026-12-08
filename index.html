@@ -2040,10 +2040,14 @@ document.getElementById("populationToggle").onclick=async()=>{
      // 乾燥地では水源から遠いほど補給・家畜用水の負担が増す。湿潤地にはほぼ適用しない。
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
-     // 乾燥地は水源から8kmを超えると急速に補給負担が増す。約80km以上は最大ペナルティ。
-     const waterAccessPenalty=dryness*Math.min(60,Math.max(0,(waterDistanceKm-8)/72)*60);
-     // 河川・湖沼・オアシスの近傍は補給しやすい。ただし乾燥地以外への過剰な加点は避ける。
-     const localWaterBonus=Math.max(0,8*(1-waterDistanceKm/28))*Math.min(1,dryness+.25);
+     // 河川・湖沼・オアシスには周囲へ広がる水源影響圏を設定する。
+     // 中心で最大、120kmの外縁へ向けて滑らかに弱まり、乾燥ペナルティを緩和する。
+     const waterInfluenceRaw=Math.max(0,1-waterDistanceKm/120);
+     const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
+     const baseWaterAccessPenalty=dryness*Math.min(60,Math.max(0,(waterDistanceKm-8)/72)*60);
+     const waterAccessPenalty=baseWaterAccessPenalty*(1-.72*waterInfluence);
+     // 水源影響圏そのものにも小さな適性ボーナスを付け、オアシス間の回廊をつなげる。
+     const localWaterBonus=12*waterInfluence*Math.min(1,dryness+.25);
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-waterAccessPenalty+riverBonus[index]+localWaterBonus)));
      valid[index]=1;
     }
@@ -3358,15 +3362,18 @@ async function findLandTradePath(startLonLat,endLonLat){
   for(const [oy,ox] of directions){
    const ny=y+oy;if(ny<0||ny>=H)continue;
    const nx=(x+ox+W)%W,next=ny*W+nx;if(closed[next])continue;
-   const nextScore=routeCellScore(next);if(nextScore<4)continue;
-   // 斜め移動で山・海の角をすり抜けないよう、隣接する両側セルも確認。
+   const nextScore=routeCellScore(next);
+   // validはGBLUの陸地マスク。適性スコアが低いだけの砂漠・高地は通行不能にせず、高コストで通す。
+   const nextIndex=(ny*2)*3600+nx*2;
+   if(!landTravelRouteValid||!landTravelRouteValid[nextIndex])continue;
+   // 斜め移動で海・NoDataの角をすり抜けないよう、隣接する両側セルも陸地マスクで確認。
    if(ox&&oy){
-    const sideA=y*W+nx,sideB=ny*W+x;
-    if(routeCellScore(sideA)<4||routeCellScore(sideB)<4)continue;
+    const sideA=(y*2)*3600+nx*2,sideB=(ny*2)*3600+x*2;
+    if(!landTravelRouteValid[sideA]||!landTravelRouteValid[sideB])continue;
    }
    const lat=85-(y+.5)*.2,dx=ox*.2*111.2*Math.cos(lat*Math.PI/180),dy=oy*.2*111.2;
    const stepKm=Math.hypot(dx,dy),meanScore=(score+nextScore)*.5;
-   const friction=1+Math.pow((100-meanScore)/100,1.35)*5.5;
+   const friction=1+Math.pow((100-meanScore)/100,1.25)*11;
    const tentative=g[current]+stepKm*friction;
    if(tentative<g[next]){
     g[next]=tentative;parent[next]=current;pushOrDecrease(next);
