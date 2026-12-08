@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.48</title>
+<title>WORLD DOMINION 1.1.56</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -297,7 +297,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.55 · World in 1500
+  Prototype 1.1.56 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -383,7 +383,7 @@ footer{
  <input id="climateMonthlyFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-controls"><button id="demToggle" type="button">⛰ 標高データを読み込む</button></div>
  <div class="travel-cost-controls"><button id="landTravelCostButton" type="button">🧭 陸上通行コストを計算</button></div>
- <div class="land-travel-cost-note">総合通行しやすさ：緑ほど移動しやすく、赤ほど困難（標高・傾斜・地形・気温・降水量・植生）</div>
+ <div class="land-travel-cost-note">総合通行しやすさ：緑ほど移動しやすく、赤ほど困難（地形・気候・植生・湿地・河川・湖沼・オアシスへの水アクセス）</div>
  <input id="demFile" type="file" accept=".zip,application/zip" hidden>
  <div class="wetland-controls"><button id="wetlandToggle" type="button">🌿 湿地データを登録</button></div>
  <input id="wetlandFile" type="file" accept=".zip,application/zip" hidden>
@@ -1852,18 +1852,46 @@ document.getElementById("populationToggle").onclick=async()=>{
    const gridW=3600,gridH=1700,gridSize=gridW*gridH,waterDistance=new Uint8Array(gridSize);
    waterDistance.fill(255);
    for(let i=0;i<gridSize;i++)if(riverIrrigationPixels&&riverIrrigationPixels[i]>18)waterDistance[i]=0;
-   // 2パスの近似距離変換。0.1度格子で最大約25セルまでを扱い、iPadでもメモリを抑える。
+   // 河川データに載らない歴史的オアシスと主要淡水湖の沿岸を補助水源として登録。
+   // 座標は水源の代表地点。湖は湖心ではなく、利用可能な沿岸側の代表地点を置く。
+   const supplementalWaterSources=[
+    // サハラ：ナイル西方・リビア砂漠・フェザーン・タファサセット周辺
+    [25.52,29.20],[28.35,28.90],[27.06,27.06],[28.50,25.50],[30.55,25.44],
+    [23.30,24.18],[24.50,29.75],[21.29,29.14],[9.50,30.13],[10.17,24.96],
+    [13.92,25.92],[4.20,31.28],[-0.28,27.87],[7.99,16.97],[12.92,18.68],
+    // 中央アジア・タリム盆地・シルクロードのオアシス
+    [62.20,37.60],[64.40,39.77],[66.96,39.65],[60.36,41.38],
+    [69.24,41.30],[75.99,39.47],[89.19,42.95],[94.66,40.14],
+    [77.25,38.42],[79.93,37.11],
+    // 主要淡水湖の沿岸代表地点（湖心ではなく岸辺を指定）
+    [14.05,13.55], // チャド湖
+    [31.80,-1.00],[33.20,-1.20],[34.00,-0.50], // ヴィクトリア湖
+    [29.20,-3.50],[29.60,-7.50], // タンガニーカ湖
+    [34.50,-10.00],[34.70,-14.00], // マラウイ湖
+    [-69.50,-15.80], // チチカカ湖
+    [108.00,53.50], // バイカル湖
+    [-90.00,47.50],[-87.00,44.00],[-82.00,45.00],[-81.00,42.00],[-77.80,43.60], // 五大湖
+    [74.80,46.20],[77.40,42.40] // バルハシ湖・イシク湖
+   ];
+   for(const [lon,lat] of supplementalWaterSources){
+    const x=Math.max(0,Math.min(gridW-1,Math.floor((lon+180)*10)));
+    const y=Math.max(0,Math.min(gridH-1,Math.floor((85-lat)*10)));
+    waterDistance[y*gridW+x]=0;
+   }
+   // 2パスの近似距離変換。東西距離は緯度に応じて短縮し、0.1度格子の地上距離に近づける。
    for(let y=0;y<gridH;y++){
     if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
     const row=y*gridW;
     for(let x=0;x<gridW;x++){
      const i=row+x;let d=waterDistance[i];
-     const left=waterDistance[row+(x===0?gridW-1:x-1)]+10;if(left<d)d=left;
+     const lat=85-(y+.5)/10,xStep=Math.max(1,Math.round(10*Math.cos(lat*Math.PI/180)));
+     const diagonal=Math.round(Math.hypot(xStep,10));
+     const left=waterDistance[row+(x===0?gridW-1:x-1)]+xStep;if(left<d)d=left;
      if(y>0){
       const up=(y-1)*gridW;
       const a=waterDistance[up+x]+10;if(a<d)d=a;
-      const b=waterDistance[up+(x===0?gridW-1:x-1)]+14;if(b<d)d=b;
-      const c=waterDistance[up+(x===gridW-1?0:x+1)]+14;if(c<d)d=c;
+      const b=waterDistance[up+(x===0?gridW-1:x-1)]+diagonal;if(b<d)d=b;
+      const c=waterDistance[up+(x===gridW-1?0:x+1)]+diagonal;if(c<d)d=c;
      }
      waterDistance[i]=Math.min(255,d);
     }
@@ -1873,12 +1901,14 @@ document.getElementById("populationToggle").onclick=async()=>{
     const row=y*gridW;
     for(let x=gridW-1;x>=0;x--){
      const i=row+x;let d=waterDistance[i];
-     const right=waterDistance[row+(x===gridW-1?0:x+1)]+10;if(right<d)d=right;
+     const lat=85-(y+.5)/10,xStep=Math.max(1,Math.round(10*Math.cos(lat*Math.PI/180)));
+     const diagonal=Math.round(Math.hypot(xStep,10));
+     const right=waterDistance[row+(x===gridW-1?0:x+1)]+xStep;if(right<d)d=right;
      if(y<gridH-1){
       const down=(y+1)*gridW;
       const a=waterDistance[down+x]+10;if(a<d)d=a;
-      const b=waterDistance[down+(x===0?gridW-1:x-1)]+14;if(b<d)d=b;
-      const c=waterDistance[down+(x===gridW-1?0:x+1)]+14;if(c<d)d=c;
+      const b=waterDistance[down+(x===0?gridW-1:x-1)]+diagonal;if(b<d)d=b;
+      const c=waterDistance[down+(x===gridW-1?0:x+1)]+diagonal;if(c<d)d=c;
      }
      waterDistance[i]=Math.min(255,d);
     }
@@ -1986,11 +2016,12 @@ document.getElementById("populationToggle").onclick=async()=>{
      const weightedPenalty=reliefPenalty*.30+climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09+wetlandFriction*.08;
      const totalPenalty=Math.min(100,100*Math.pow(Math.max(0,weightedPenalty)/100,.72));
      // 乾燥地では水源から遠いほど補給・家畜用水の負担が増す。湿潤地にはほぼ適用しない。
-     const dryness=annualRain<=100?1:annualRain<=250?.90:annualRain<=500?.70:annualRain<=800?.42:annualRain<=1200?.16:0;
+     const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
      const waterDistanceKm=waterDistance[index]*1.112;
-     const waterAccessPenalty=dryness*Math.min(45,Math.max(0,(waterDistanceKm-15)/105)*45);
-     // 河川回廊ボーナスに加え、湖沼・河川近傍の水源アクセスも小幅に加点。
-     const localWaterBonus=Math.max(0,10*(1-waterDistanceKm/35));
+     // 乾燥地は水源から8kmを超えると急速に補給負担が増す。約80km以上は最大ペナルティ。
+     const waterAccessPenalty=dryness*Math.min(60,Math.max(0,(waterDistanceKm-8)/72)*60);
+     // 河川・湖沼・オアシスの近傍は補給しやすい。ただし乾燥地以外への過剰な加点は避ける。
+     const localWaterBonus=Math.max(0,8*(1-waterDistanceKm/28))*Math.min(1,dryness+.25);
      scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-waterAccessPenalty+riverBonus[index]+localWaterBonus)));
      valid[index]=1;
     }
