@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.65</title>
+<title>WORLD DOMINION 1.1.66</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.65 · World in 1500
+  Prototype 1.1.66 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1864,14 +1864,14 @@ document.getElementById("populationToggle").onclick=async()=>{
  }
  // 歴史的オアシス・隊商補給拠点データ。計算ロジックとは分離した座標データ。
  const HISTORICAL_OASIS_NODES=[
-  {id:"siwa",region:"sahara_east",lon:25.52,lat:29.20},{id:"bahariya",region:"sahara_east",lon:28.35,lat:28.90},
-  {id:"farafra",region:"sahara_east",lon:27.06,lat:27.06},{id:"dakhla",region:"sahara_east",lon:28.50,lat:25.50},
-  {id:"kharga",region:"sahara_east",lon:30.55,lat:25.44},{id:"jaghbub",region:"sahara_east",lon:23.30,lat:24.18},
-  {id:"kufra",region:"sahara_east",lon:24.50,lat:29.75},{id:"awjila",region:"sahara_east",lon:21.29,lat:29.14},
-  {id:"ghadames",region:"sahara_west",lon:9.50,lat:30.13},{id:"gatrun",region:"sahara_west",lon:10.17,lat:24.96},
-  {id:"fezzan",region:"sahara_west",lon:13.92,lat:25.92},{id:"tassili",region:"sahara_west",lon:4.20,lat:31.28},
-  {id:"tamanrasset",region:"sahara_west",lon:-0.28,lat:27.87},{id:"bilma",region:"sahara_west",lon:7.99,lat:16.97},
-  {id:"kawar",region:"sahara_west",lon:12.92,lat:18.68},
+  {id:"siwa",region:"sahara",lon:25.52,lat:29.20},{id:"bahariya",region:"sahara",lon:28.35,lat:28.90},
+  {id:"farafra",region:"sahara",lon:27.06,lat:27.06},{id:"dakhla",region:"sahara",lon:28.50,lat:25.50},
+  {id:"kharga",region:"sahara",lon:30.55,lat:25.44},{id:"jaghbub",region:"sahara",lon:23.30,lat:24.18},
+  {id:"kufra",region:"sahara",lon:24.50,lat:29.75},{id:"awjila",region:"sahara",lon:21.29,lat:29.14},
+  {id:"ghadames",region:"sahara",lon:9.50,lat:30.13},{id:"gatrun",region:"sahara",lon:10.17,lat:24.96},
+  {id:"fezzan",region:"sahara",lon:13.92,lat:25.92},{id:"tassili",region:"sahara",lon:4.20,lat:31.28},
+  {id:"tamanrasset",region:"sahara",lon:-0.28,lat:27.87},{id:"bilma",region:"sahara",lon:7.99,lat:16.97},
+  {id:"kawar",region:"sahara",lon:12.92,lat:18.68},
   {id:"wuwei",region:"hexicorridor",lon:103.83,lat:36.06},{id:"zhangye",region:"hexicorridor",lon:102.64,lat:37.93},
   {id:"jiuquan",region:"hexicorridor",lon:100.45,lat:38.93},{id:"dunhuang",region:"hexicorridor",lon:98.49,lat:39.73},
   {id:"shazhou",region:"hexicorridor",lon:94.66,lat:40.14},{id:"hami",region:"hexicorridor",lon:93.51,lat:42.83},
@@ -1913,7 +1913,7 @@ document.getElementById("populationToggle").onclick=async()=>{
     waterDistance[y*gridW+x]=0;
    }
    const waterCorridorInfluence=new Uint8Array(gridSize);
-   const regionMaxGap={sahara_east:230,sahara_west:250,hexicorridor:230,tarim_north:210,tarim_south:190,transoxiana:220};
+   const regionMaxGap={sahara:420,hexicorridor:260,tarim_north:230,tarim_south:220,transoxiana:250};
    const oasisDistanceKm=(a,b)=>{
     const lat1=a.lat*Math.PI/180,lat2=b.lat*Math.PI/180,dLat=lat2-lat1;
     let dLon=(b.lon-a.lon)*Math.PI/180;if(dLon>Math.PI)dLon-=2*Math.PI;if(dLon< -Math.PI)dLon+=2*Math.PI;
@@ -1937,11 +1937,11 @@ document.getElementById("populationToggle").onclick=async()=>{
      const elev=demElevationAt(sx,sy),code=gbluSuitabilityPixels?gbluSuitabilityPixels[(sy*3600+sx)*4]:0;
      if(elev===null||code===0){blocked++;continue;}
      elevationSum+=elev;if(elev>3800)highCount++;
-     if(elev>4800||code>=20)blocked++;
+     if(elev>5200)blocked++;
     }
     const validSamples=samples+1-blocked;
-    if(validSamples<(samples+1)*.72||highCount>Math.max(1,(samples+1)*.18))return false;
-    return validSamples>0&&elevationSum/validSamples<3000;
+    if(validSamples<(samples+1)*.65||highCount>Math.max(2,(samples+1)*.28))return false;
+    return validSamples>0&&elevationSum/validSamples<3600;
    };
    const markWaterCorridor=(a,b)=>{
     let dLon=b.lon-a.lon;if(dLon>180)dLon-=360;if(dLon< -180)dLon+=360;
