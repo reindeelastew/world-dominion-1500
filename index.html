@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.56</title>
+<title>WORLD DOMINION 1.1.57</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -248,6 +248,16 @@ footer{
 .trade-hub-point{cursor:pointer;pointer-events:all}
 .trade-hub-point:hover{stroke:#fff2c6;stroke-width:2px}
 .trade-hub-dot{stroke-linejoin:round}
+.route-builder{background:#10212b;border:1px solid #405461;border-radius:7px;padding:8px;margin:5px 0 10px}
+.route-step,.route-result{font-size:10px;line-height:1.6;color:#c8d7dc;white-space:pre-line;margin:5px 0}
+.route-builder input{width:100%;min-width:0;background:#0c1b24;color:#e9f0f2;border:1px solid #405461;border-radius:5px;padding:8px;margin:5px 0;font-size:11px}
+.route-builder button{width:100%;font-size:11px;padding:8px;margin:3px 0}
+.route-builder button:disabled{opacity:.45;cursor:default}
+.trade-route.custom-trade-route{stroke:#f5df83;stroke-width:2.8;stroke-dasharray:3 3;opacity:1}
+.trade-route.route-preview{stroke:#fff2a8;stroke-width:3.5;stroke-dasharray:5 4;opacity:1}
+.trade-route-pick-mode #world{cursor:crosshair}
+.trade-route-endpoint{stroke:#fff;stroke-width:2;fill:#e8c36f;vector-effect:non-scaling-stroke;pointer-events:none}
+
 .trade-hub-label{font-size:18px;font-weight:900;fill:#fff0c6;paint-order:stroke;stroke:#172832;stroke-width:5.5px;stroke-linejoin:round;pointer-events:none}
 .region-area{
  fill:#8ea9b1;fill-opacity:.13;
@@ -297,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.56 · World in 1500
+  Prototype 1.1.57 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -319,6 +329,15 @@ footer{
  <button class="nav active" data-history="politics">政治組織</button>
  <button class="nav" data-history="trade">交易網</button>
  <div style="font-size:10px;color:var(--muted);line-height:1.8;margin:-2px 0 7px 8px"><span style="color:#77c6d5">━ ━</span> 海上交易　<span style="color:#e3bd71">━ ━</span> 陸上交易<br><span style="color:#8ed6df">●</span> 港湾　<span style="color:#f0c879">●</span> 内陸交易拠点</div>
+ <div class="section">TRADE ROUTE BUILDER</div>
+ <div class="route-builder">
+  <div id="tradeRouteStep" class="route-step">通行コストを計算してから、始点と終点を指定してください。</div>
+  <input id="tradeRouteName" maxlength="48" placeholder="交易路名（例：サマルカンド＝カシュガル）">
+  <button id="tradeRouteStart" type="button">📍 始点・終点を指定</button>
+  <button id="tradeRouteSave" type="button" disabled>交易路を保存</button>
+  <button id="tradeRouteCancel" type="button">選択をキャンセル</button>
+  <div id="tradeRouteResult" class="route-result">陸上交易路を自動生成します。</div>
+ </div>
  <button class="nav" data-history="none">非表示</button>
 
  <div class="section">MAP CONTROL</div>
@@ -604,6 +623,9 @@ const demGroup=mapGroup.append("g")
  .attr("class","dem-layer")
  .style("display","none");
 let landTravelCostReady=false;
+let landTravelRouteScores=null,landTravelRouteValid=null;
+let customTradeRoutes=[];
+try{customTradeRoutes=JSON.parse(localStorage.getItem('world-dominion-custom-trade-routes-v1')||'[]');if(!Array.isArray(customTradeRoutes))customTradeRoutes=[];}catch(error){customTradeRoutes=[];}
 const riverGroup=mapGroup.append("g")
  .attr("class","river-layer")
  .style("display","none");
@@ -2068,6 +2090,9 @@ document.getElementById("populationToggle").onclick=async()=>{
     }
    }
    ctx.putImageData(image,0,0);
+   // 自動交易路線探索用に通行適性グリッドを保持する。
+   landTravelRouteScores=scores;
+   landTravelRouteValid=valid;
    landTravelCostGroup.selectAll("*").remove();
    landTravelCostGroup.append("image").attr("x",0).attr("y",0).attr("width",width).attr("height",height).attr("preserveAspectRatio","none").attr("href",canvas.toDataURL("image/png")).attr("pointer-events","none");
    landTravelCostGroup.style("display",null).raise();
@@ -3229,6 +3254,191 @@ placementLayer.append("rect")
   document.getElementById("nationName").focus();
  });
 
+
+// ==========================================
+// PLAYER-CREATED LAND TRADE ROUTES
+// ==========================================
+let tradeRoutePicking=false,tradeRouteStage=0,tradeRouteStartPoint=null,tradeRoutePreview=null;
+const tradeRoutePickLayer=svg.append("g").attr("class","trade-route-pick-layer").style("pointer-events","none");
+const tradeRoutePickRect=tradeRoutePickLayer.append("rect")
+ .attr("x",0).attr("y",0).attr("width",width).attr("height",height)
+ .attr("fill","transparent")
+ .on("click",async event=>{
+  if(!tradeRoutePicking)return;
+  event.stopPropagation();
+  const screen=d3.pointer(event,svg.node());
+  const mapPoint=d3.zoomTransform(svg.node()).invert(screen);
+  const geo=projection.invert(mapPoint);
+  if(!geo||!Number.isFinite(geo[0])||!Number.isFinite(geo[1])||Math.abs(geo[1])>85)return;
+  const point={lon:((geo[0]+540)%360)-180,lat:geo[1]};
+  if(tradeRouteStage===0){
+   tradeRouteStartPoint=point;tradeRouteStage=1;
+   document.getElementById("tradeRouteStep").textContent="始点を設定したよ。次に終点を地図上でクリック！";
+   document.getElementById("status").textContent="交易路の終点を選択してください。";
+   renderTradeRoutePickMarkers();
+  }else{
+   tradeRoutePicking=false;tradeRoutePickLayer.style("pointer-events","none");
+   mapboxElement.classList.remove("trade-route-pick-mode");
+   tradeRouteStage=2;
+   document.getElementById("tradeRouteStep").textContent="経路を探索中…";
+   document.getElementById("tradeRouteStart").disabled=false;
+   renderTradeRoutePickMarkers(point);
+   await generatePlayerTradeRoute(point);
+  }
+ });
+function renderTradeRoutePickMarkers(endPoint=null){
+ tradeRoutePickLayer.selectAll("circle").remove();
+ const pts=[];if(tradeRouteStartPoint)pts.push({...tradeRouteStartPoint,label:"始"});
+ if(endPoint)pts.push({...endPoint,label:"終"});
+ tradeRoutePickLayer.selectAll("circle").data(pts).join("circle")
+  .attr("class","trade-route-endpoint")
+  .attr("cx",d=>projection([d.lon,d.lat])[0]).attr("cy",d=>projection([d.lon,d.lat])[1]).attr("r",6);
+}
+function nearestRouteCell(lon,lat,gridW=1800,gridH=850){
+ const cx=Math.max(0,Math.min(gridW-1,Math.round((lon+180)*5-.5)));
+ const cy=Math.max(0,Math.min(gridH-1,Math.round((85-lat)*5-.5)));
+ let best=-1,bestD=Infinity;
+ for(let radius=0;radius<=12&&best<0;radius++){
+  for(let oy=-radius;oy<=radius;oy++)for(let ox=-radius;ox<=radius;ox++){
+   if(Math.max(Math.abs(ox),Math.abs(oy))!==radius)continue;
+   const y=cy+oy;if(y<0||y>=gridH)continue;
+   const x=(cx+ox+gridW)%gridW,index=(y*2)*3600+x*2;
+   if(!landTravelRouteValid||!landTravelRouteValid[index])continue;
+   const latAt=85-(y+.5)*.2,dx=ox*Math.cos(latAt*Math.PI/180),d=dx*dx+oy*oy;
+   if(d<bestD){bestD=d;best=y*gridW+x;}
+  }
+ }
+ return best;
+}
+function routeCellScore(node,gridW=1800){
+ const x=node%gridW,y=Math.floor(node/gridW),idx=(y*2)*3600+x*2;
+ return landTravelRouteValid&&landTravelRouteValid[idx]?landTravelRouteScores[idx]:0;
+}
+function routeDistanceKm(a,b){
+ const lat1=(85-(Math.floor(a/1800)+.5)*.2)*Math.PI/180;
+ const lat2=(85-(Math.floor(b/1800)+.5)*.2)*Math.PI/180;
+ let dx=(a%1800-b%1800);if(dx>900)dx-=1800;if(dx< -900)dx+=1800;
+ const dy=Math.floor(a/1800)-Math.floor(b/1800);
+ const x=dx*.2*111.2*Math.cos((lat1+lat2)/2),y=dy*.2*111.2;
+ return Math.hypot(x,y);
+}
+async function findLandTradePath(startLonLat,endLonLat){
+ if(!landTravelRouteScores||!landTravelRouteValid)throw new Error("先に「陸上通行コストを計算」してください。");
+ const W=1800,H=850,N=W*H;
+ const start=nearestRouteCell(startLonLat.lon,startLonLat.lat,W,H);
+ const goal=nearestRouteCell(endLonLat.lon,endLonLat.lat,W,H);
+ if(start<0||goal<0)throw new Error("始点または終点の近くに通行可能な陸地がありません。");
+ const g=new Float32Array(N);g.fill(Infinity);
+ const parent=new Int32Array(N);parent.fill(-1);
+ const closed=new Uint8Array(N),heap=new Int32Array(N),position=new Int32Array(N);position.fill(-1);
+ let heapSize=0,expanded=0;
+ const heuristic=node=>routeDistanceKm(node,goal);
+ const less=(a,b)=>g[a]+heuristic(a)<g[b]+heuristic(b);
+ const swap=(a,b)=>{const t=heap[a];heap[a]=heap[b];heap[b]=t;position[heap[a]]=a;position[heap[b]]=b;};
+ const pushOrDecrease=node=>{
+  let p=position[node];
+  if(p<0){p=heapSize++;heap[p]=node;position[node]=p;}
+  while(p>0){const q=(p-1)>>1;if(!less(heap[p],heap[q]))break;swap(p,q);p=q;}
+ };
+ const pop=()=>{
+  const out=heap[0];position[out]=-1;heapSize--;
+  if(heapSize){heap[0]=heap[heapSize];position[heap[0]]=0;let p=0;
+   while(true){let c=p*2+1;if(c>=heapSize)break;if(c+1<heapSize&&less(heap[c+1],heap[c]))c++;
+    if(!less(heap[c],heap[p]))break;swap(p,c);p=c;
+   }
+  }return out;
+ };
+ g[start]=0;pushOrDecrease(start);
+ const directions=[[-1,-1],[-1,0],[-1,1],[0,-1],[0,1],[1,-1],[1,0],[1,1]];
+ while(heapSize&&expanded<900000){
+  const current=pop();if(closed[current])continue;
+  if(current===goal)break;closed[current]=1;expanded++;
+  if(expanded%18000===0)await new Promise(resolve=>requestAnimationFrame(resolve));
+  const x=current%W,y=Math.floor(current/W),score=routeCellScore(current);
+  for(const [oy,ox] of directions){
+   const ny=y+oy;if(ny<0||ny>=H)continue;
+   const nx=(x+ox+W)%W,next=ny*W+nx;if(closed[next])continue;
+   const nextScore=routeCellScore(next);if(nextScore<4)continue;
+   // 斜め移動で山・海の角をすり抜けないよう、隣接する両側セルも確認。
+   if(ox&&oy){
+    const sideA=y*W+nx,sideB=ny*W+x;
+    if(routeCellScore(sideA)<4||routeCellScore(sideB)<4)continue;
+   }
+   const lat=85-(y+.5)*.2,dx=ox*.2*111.2*Math.cos(lat*Math.PI/180),dy=oy*.2*111.2;
+   const stepKm=Math.hypot(dx,dy),meanScore=(score+nextScore)*.5;
+   const friction=1+Math.pow((100-meanScore)/100,1.35)*5.5;
+   const tentative=g[current]+stepKm*friction;
+   if(tentative<g[next]){
+    g[next]=tentative;parent[next]=current;pushOrDecrease(next);
+   }
+  }
+ }
+ if(start!==goal&&parent[goal]<0)throw new Error("この2地点を結ぶ陸上経路を見つけられませんでした。始点・終点を近づけるか、通行コストを確認してください。");
+ const nodes=[];let node=goal;nodes.push(node);
+ while(node!==start&&nodes.length<=N){node=parent[node];if(node<0)break;nodes.push(node);}
+ nodes.reverse();
+ const points=nodes.map(n=>[((n%W)+.5)*.2-180,85-(Math.floor(n/W)+.5)*.2]);
+ // 描画用に折れ線を間引き、端点と大きな方向転換は残す。
+ const simplified=[points[0]];
+ for(let i=1;i<points.length-1;i++){
+  const a=points[i-1],b=points[i],c=points[i+1];
+  const cross=(b[0]-a[0])*(c[1]-b[1])-(b[1]-a[1])*(c[0]-b[0]);
+  if(Math.abs(cross)>.012||i%5===0)simplified.push(b);
+ }
+ if(points.length>1)simplified.push(points[points.length-1]);
+ let distance=0;for(let i=1;i<points.length;i++){const p=points[i-1],q=points[i],lat=(p[1]+q[1])*.5;let dl=q[0]-p[0];if(dl>180)dl-=360;if(dl< -180)dl+=360;distance+=Math.hypot(dl*111.2*Math.cos(lat*Math.PI/180),(q[1]-p[1])*111.2);}
+ return {points:simplified,distanceKm:distance,cost:g[goal],expanded,cells:nodes.length};
+}
+async function generatePlayerTradeRoute(endPoint){
+ const resultEl=document.getElementById("tradeRouteResult"),saveButton=document.getElementById("tradeRouteSave");
+ saveButton.disabled=true;tradeRoutePreview=null;
+ try{
+  const result=await findLandTradePath(tradeRouteStartPoint,endPoint);
+  const nameInput=document.getElementById("tradeRouteName");
+  if(!nameInput.value.trim())nameInput.value="新規交易路 "+(customTradeRoutes.length+1);
+  tradeRoutePreview={id:"custom-route-preview",name:nameInput.value.trim(),mode:"land",points:result.points,custom:true};
+  resultEl.textContent="経路を生成しました\n概算距離："+Math.round(result.distanceKm).toLocaleString("ja-JP")+" km\n経路コスト："+Math.round(result.cost).toLocaleString("ja-JP")+"（相対値）\n探索セル："+result.expanded.toLocaleString("ja-JP");
+  saveButton.disabled=false;
+  renderHistory();
+  document.getElementById("status").textContent="陸上交易路の候補を生成しました。名前を確認して保存してください。";
+ }catch(error){
+  resultEl.textContent="生成失敗："+error.message;
+  document.getElementById("tradeRouteStep").textContent="始点・終点を指定し直してください。";
+  document.getElementById("status").textContent=error.message;
+  tradeRouteStage=0;tradeRouteStartPoint=null;renderTradeRoutePickMarkers();
+ }
+}
+document.getElementById("tradeRouteStart").addEventListener("click",()=>{
+ if(!landTravelRouteScores){document.getElementById("tradeRouteResult").textContent="先に「陸上通行コストを計算」してください。";return;}
+ tradeRoutePicking=true;tradeRouteStage=0;tradeRouteStartPoint=null;tradeRoutePreview=null;
+ document.getElementById("tradeRouteSave").disabled=true;
+ document.getElementById("tradeRouteStep").textContent="始点を地図上でクリックしてください。";
+ document.getElementById("tradeRouteResult").textContent="始点を選択中…";
+ tradeRoutePickLayer.style("pointer-events","all");mapboxElement.classList.add("trade-route-pick-mode");
+ document.getElementById("status").textContent="交易路の始点を地図上で選択してください。";
+});
+document.getElementById("tradeRouteCancel").addEventListener("click",()=>{
+ tradeRoutePicking=false;tradeRouteStage=0;tradeRouteStartPoint=null;tradeRoutePreview=null;
+ tradeRoutePickLayer.style("pointer-events","none");mapboxElement.classList.remove("trade-route-pick-mode");
+ tradeRoutePickLayer.selectAll("circle").remove();document.getElementById("tradeRouteSave").disabled=true;
+ document.getElementById("tradeRouteStep").textContent="選択をキャンセルしました。";
+ document.getElementById("tradeRouteResult").textContent="陸上交易路を自動生成します。";
+ renderHistory();
+});
+document.getElementById("tradeRouteSave").addEventListener("click",()=>{
+ if(!tradeRoutePreview)return;
+ const name=document.getElementById("tradeRouteName").value.trim()||"新規交易路 "+(customTradeRoutes.length+1);
+ const saved={...tradeRoutePreview,id:"player-trade-"+Date.now(),name,custom:true,info:"プレイヤーが始点と終点を指定し、陸上通行適性グリッドを用いて自動生成した交易路です。\n経路は0.2度格子の近似探索によるものです。",region:"プレイヤー作成",confidence:"simulation"};
+ customTradeRoutes.push(saved);
+ try{localStorage.setItem("world-dominion-custom-trade-routes-v1",JSON.stringify(customTradeRoutes));}
+ catch(error){document.getElementById("tradeRouteResult").textContent="保存できませんでした。端末の保存容量を確認してください。";return;}
+ tradeRoutePreview=null;document.getElementById("tradeRouteSave").disabled=true;
+ document.getElementById("tradeRouteStep").textContent="交易路を保存しました。";
+ document.getElementById("tradeRouteResult").textContent="保存済み交易路："+saved.name+"\n距離："+Math.round(saved.points.reduce((sum,p,i,a)=>i?sum+Math.hypot((p[0]-a[i-1][0])*80,(p[1]-a[i-1][1])*111):0,0)).toLocaleString("ja-JP")+" km";
+ historyMode="trade";document.querySelectorAll("[data-history]").forEach(b=>b.classList.toggle("active",b.dataset.history==="trade"));
+ renderHistory();document.getElementById("status").textContent="交易路「"+name+"」を保存しました。";
+});
+
 let foundingMode=false;
 let pendingFoundingLocation=null;
 document.getElementById("createNation").onclick=()=>{
@@ -3292,15 +3502,16 @@ document.getElementById("foundingForm").addEventListener("submit",event=>{
 // ==========================================
 function renderTrade(){
  const line=d3.line().x(d=>projection(d)[0]).y(d=>projection(d)[1]);
+ const allTradeRoutes=[...tradeNetworks,...customTradeRoutes];
  historyGroup.selectAll("path.trade-route")
-  .data(tradeNetworks,d=>d.id)
+  .data(allTradeRoutes,d=>d.id)
   .join("path")
-  .attr("class",d=>"trade-route trade-"+(d.mode||"mixed"))
+  .attr("class",d=>"trade-route trade-"+(d.mode||"mixed")+(d.custom?" custom-trade-route":""))
   .attr("d",d=>line(d.points))
   .on("click",(event,d)=>{
    event.stopPropagation();
    selectObject(d.name,"交易ネットワーク",
-    d.info+"\\n\\n1500年頃の広域的な交易圏を示す概略経路です。正確な道路・航路や交易量を示すものではありません。",
+    d.info+(d.custom?"\\n\\nプレイヤーが生成した陸上交易路です。":"\\n\\n1500年頃の広域的な交易圏を示す概略経路です。正確な道路・航路や交易量を示すものではありません。"),
     d.region,d.confidence);
   })
   .each(function(d){
