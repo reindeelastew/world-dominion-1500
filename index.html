@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.87</title>
+<title>WORLD DOMINION 1.1.88</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.87 · World in 1500
+  Prototype 1.1.88 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1170,6 +1170,16 @@ checkStoredGblu();
    document.getElementById("climateMonthlyImport").textContent=monthlyClimateBlobAvailable?"🗓 月別データ：登録済み":"🗓 月別データを登録";
   }catch(error){console.warn("Monthly climate storage check:",error);}
  }
+ function extract16BitRaster(imageData){
+  const rgba=imageData.data,count=imageData.width*imageData.height,out=new Uint16Array(count);
+  for(let i=0,j=0;i<count;i++,j+=4)out[i]=(rgba[j]<<8)|rgba[j+1];
+  return out;
+ }
+ function extractRedRaster(imageData){
+  const rgba=imageData.data,count=imageData.width*imageData.height,out=new Uint8Array(count);
+  for(let i=0,j=0;i<count;i++,j+=4)out[i]=rgba[j];
+  return out;
+ }
  function climateImagePixels(blob){
   return new Promise((resolve,reject)=>{
    const url=URL.createObjectURL(blob),image=new Image();
@@ -1178,7 +1188,7 @@ checkStoredGblu();
      if(image.naturalWidth!==3600||image.naturalHeight!==1700)throw new Error("気候画像は3600×1700である必要があります");
      const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
      const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(image,0,0);
-     resolve({data:ctx.getImageData(0,0,3600,1700).data,url});
+     resolve({data:extract16BitRaster(ctx.getImageData(0,0,3600,1700)),url});
     }catch(error){URL.revokeObjectURL(url);reject(error);}
    };
    image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("気候画像を読み込めません"));};
@@ -1214,12 +1224,12 @@ checkStoredGblu();
  }
  function climateTemperatureAt(i){
   const pixels=climateMode==="temperature"&&monthlyClimateLoadedMonth===month&&monthlyClimateTempPixels?monthlyClimateTempPixels:climateTempPixels;
-  const code=pixels[i]*256+pixels[i+1];
+  const code=pixels[i];
   return code===0?null:(code-10000)/10;
  }
  function climatePrecipitationAt(i){
   const pixels=climateMode==="precipitation"&&monthlyClimateLoadedMonth===month&&monthlyClimatePrecipPixels?monthlyClimatePrecipPixels:climatePrecipPixels;
-  const code=pixels[i]*256+pixels[i+1];
+  const code=pixels[i];
   return code===0?null:code-1;
  }
  function interpolateClimateColor(stops,value,min,max){
@@ -1244,7 +1254,7 @@ checkStoredGblu();
  function vegetationClassAt(sx,sy,temp,precip){
   const base=vegetationClass(temp,precip);
   if(base===null)return null;
-  const gi=(sy*3600+sx)*4;
+  const gi=sy*3600+sx;
   // 海陸判定は標高0mではなくGBLUの有効陸地セルを使う。カスピ海沿岸などの海面下の陸地を残す。
   if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
   const elevation=demElevationAt(sx,sy);
@@ -1322,13 +1332,13 @@ checkStoredGblu();
     const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
     const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.imageSmoothingEnabled=false;
     ctx.drawImage(terrainSourceImage,0,0,3600,1700);
-    gbluSuitabilityPixels=ctx.getImageData(0,0,3600,1700).data;
+    gbluSuitabilityPixels=extractRedRaster(ctx.getImageData(0,0,3600,1700));
    }
    return true;
   }
   function demElevationAt(sx,sy){
    if(!demPixels||sx<0||sx>=3600||sy<0||sy>=1700)return null;
-   const i=(sy*3600+sx)*4,code=demPixels[i]*256+demPixels[i+1];
+   const i=sy*3600+sx,code=demPixels[i];
    return code===0?null:code-12001;
   }
   function rangeSuitability(value,min,optMin,optMax,max){
@@ -1344,7 +1354,7 @@ checkStoredGblu();
    agriculture_soy:{name:"大豆",temp:[8,16,24,31],rain:[250,550,1000,1800],maxElevation:2400}
   };
   function agricultureSuitabilityAt(sx,sy,temp,precip,lat){
-   const gi=(sy*3600+sx)*4;
+   const gi=sy*3600+sx;
    if(temp===null||precip===null)return null;
    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);
@@ -1380,7 +1390,7 @@ checkStoredGblu();
   const pasturePotentialScores=[8,22,35,92,58,96,94,48,18,42,38,32,82,28,12,55,8,45];
   function carryingCapacityAt(sx,sy,temp,precip,lat){
    if(temp===null||precip===null)return null;
-   const gi=(sy*3600+sx)*4;
+   const gi=sy*3600+sx;
    if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);
    if(elevation===null)return null;
@@ -1451,7 +1461,7 @@ checkStoredGblu();
    return slope<=4?100:slope<=10?100-(slope-4)*3:slope<=20?82-(slope-10)*5.2:slope<=35?30-(slope-20)*1.5:5;
   }
   function horseSuitabilityAt(sx,sy,temp,precip,lat,mode){
-   const gi=(sy*3600+sx)*4;
+   const gi=sy*3600+sx;
    if(temp===null||precip===null||!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)return null;
    const elevation=demElevationAt(sx,sy);if(elevation===null)return null;
    const veg=vegetationClass(temp,precip),forage=horseForageScores[veg]??35;
@@ -1478,7 +1488,7 @@ checkStoredGblu();
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)/360*3600)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)/170*1700)));
-    const si=(sy*3600+sx)*4,di=(y*outW+x)*4;
+    const si=sy*3600+sx,di=(y*outW+x)*4;
     const temp=climateTemperatureAt(si),precip=climatePrecipitationAt(si);
      const color=climateMode==="carrying_capacity"
       ?carryingCapacityColor(carryingCapacityAt(sx,sy,temp,precip,lat))
@@ -1888,7 +1898,7 @@ document.getElementById("populationToggle").onclick=async()=>{
      if(image.naturalWidth!==3600||image.naturalHeight!==1700)throw new Error("標高画像は3600×1700である必要があります");
      const canvas=document.createElement("canvas");canvas.width=3600;canvas.height=1700;
      const ctx=canvas.getContext("2d",{willReadFrequently:true});ctx.drawImage(image,0,0);
-     resolve({data:ctx.getImageData(0,0,3600,1700).data,url});
+     resolve({data:extract16BitRaster(ctx.getImageData(0,0,3600,1700)),url});
     }catch(error){URL.revokeObjectURL(url);reject(error);}
    };
    image.onerror=()=>{URL.revokeObjectURL(url);reject(new Error("標高画像を読み込めません"));};
@@ -2161,8 +2171,8 @@ async function calculateLandTravelCost(){
      if(!gbluSuitabilityPixels||gbluSuitabilityPixels[gi]===0)continue;
      const elevation=sampleElevation(sx,sy);
      if(elevation===null)continue;
-     const tempCode=climateTempPixels[gi]*256+climateTempPixels[gi+1];
-     const rainCode=climatePrecipPixels[gi]*256+climatePrecipPixels[gi+1];
+     const tempCode=climateTempPixels[gi];
+     const rainCode=climatePrecipPixels[gi];
      if(tempCode===0||rainCode===0)continue;
      const annualTemp=(tempCode-10000)/10;
      const annualRain=rainCode-1;
@@ -2193,7 +2203,7 @@ async function calculateLandTravelCost(){
      const vegetationFriction=(vegetationPenalty[vegetation]??30)*.70;
      const wetnessPenalty=annualRain<=1800?0:annualRain<=2800?(annualRain-1800)*.025:annualRain<=4000?25+(annualRain-2800)*.035:Math.min(85,67+(annualRain-4000)*.015);
      let wetlandFriction=0;
-     if(wetlandPixels){const wc=wetlandPixels[gi],wf=wetlandPixels[gi+1];if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=cf*Math.min(1,wf/100);}}
+     if(wetlandPixels){const wetlandCode=wetlandPixels[gi],wc=wetlandCode&255,wf=wetlandCode>>>8;if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=cf*Math.min(1,wf/100);}}
      // 地形30%、気候28%、植生25%、過湿9%、湿地8%。平均値をそのまま減点し、二重増幅を避ける。
      const weightedPenalty=reliefPenalty*.30+climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09+wetlandFriction*.08;
      const totalPenalty=Math.min(100,Math.max(0,weightedPenalty));
@@ -2311,7 +2321,7 @@ async function calculateLandTravelCost(){
     const lon=geo[0],lat=geo[1];if(lon < -180||lon > 180||lat < -85||lat > 85)continue;
     const sx=Math.min(3599,Math.max(0,Math.floor((lon+180)*10)));
     const sy=Math.min(1699,Math.max(0,Math.floor((85-lat)*10)));
-    const si=(sy*3600+sx)*4,code=demPixels[si]*256+demPixels[si+1];if(code===0)continue;
+    const si=sy*3600+sx,code=demPixels[si];if(code===0)continue;
     const color=demColor(code-12001),di=(y*outW+x)*4;
     dst[di]=color[0];dst[di+1]=color[1];dst[di+2]=color[2];dst[di+3]=242;
    }
@@ -2373,11 +2383,11 @@ async function calculateLandTravelCost(){
  // WETLAND DATA: GLWD v2 (0.1-degree game grid)
  // PNG: red=dominant class 0-33, green=coverage percent 0-100
  // ==========================================
- function wetlandDecode(blob){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(blob),img=new Image();img.onload=()=>{try{if(img.naturalWidth!==3600||img.naturalHeight!==1700)throw Error("湿地画像は3600×1700である必要があります");const c=document.createElement("canvas");c.width=3600;c.height=1700;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(img,0,0);resolve(x.getImageData(0,0,3600,1700).data);}catch(e){reject(e);}finally{URL.revokeObjectURL(url);}};img.onerror=()=>reject(Error("湿地画像を読み込めません"));img.src=url;});}
+ function wetlandDecode(blob){return new Promise((resolve,reject)=>{const url=URL.createObjectURL(blob),img=new Image();img.onload=()=>{try{if(img.naturalWidth!==3600||img.naturalHeight!==1700)throw Error("湿地画像は3600×1700である必要があります");const c=document.createElement("canvas");c.width=3600;c.height=1700;const x=c.getContext("2d",{willReadFrequently:true});x.drawImage(img,0,0);const rgba=x.getImageData(0,0,3600,1700).data,out=new Uint16Array(3600*1700);for(let i=0,j=0;i<out.length;i++,j+=4)out[i]=rgba[j]|(rgba[j+1]<<8);resolve(out);}catch(e){reject(e);}finally{URL.revokeObjectURL(url);}};img.onerror=()=>reject(Error("湿地画像を読み込めません"));img.src=url;});}
  async function checkStoredWetland(){try{const [b,m]=await Promise.all([getClimateBlob(WETLAND_RASTER_KEY),getClimateBlob(WETLAND_META_KEY)]);wetlandBlobAvailable=!!b&&!!m&&m.format==="GLWDv2-0.1deg-v1"&&m.width===3600&&m.height===1700&&m.resolution_degrees===0.1&&m.encoding==="class_red_fraction_green_percent";document.getElementById("wetlandToggle").textContent=wetlandBlobAvailable?"🌿 湿地レイヤー：OFF":"🌿 湿地データを登録";}catch(e){console.warn(e);}}
  async function loadWetland(){if(wetlandReady)return;const [b,m]=await Promise.all([getClimateBlob(WETLAND_RASTER_KEY),getClimateBlob(WETLAND_META_KEY)]);if(!b||!m||m.format!=="GLWDv2-0.1deg-v1")throw Error("GLWD v2の湿地データがありません");wetlandPixels=await wetlandDecode(b);wetlandReady=true;}
  function wetlandColor(c){if(c<=3)return [47,126,163];if(c===5)return [34,104,70];if(c===8||(c>=22&&c<=27))return [126,91,112];if(c===28||c===29||c===31)return [53,143,132];if(c===33)return [164,181,103];return [91,145,105];}
- async function renderWetland(){if(!wetlandPixels)return;const token=++wetlandRenderToken,q=renderQualityScale(),w=Math.max(1,Math.floor(width*q)),h=Math.max(1,Math.floor(height*q)),c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),d=im.data;for(let y=0;y<h;y++){if(y%8===0){if(token!==wetlandRenderToken)return;await new Promise(requestAnimationFrame);}for(let xx=0;xx<w;xx++){const p=projection.invert([(xx+.5)/q,(y+.5)/q]);if(!p||p[1]<-85||p[1]>85)continue;const sx=Math.max(0,Math.min(3599,Math.floor((p[0]+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-p[1])*10))),i=(sy*3600+sx)*4,cl=wetlandPixels[i],f=wetlandPixels[i+1];if(!cl||!f)continue;const col=wetlandColor(cl),j=(y*w+xx)*4;d[j]=col[0];d[j+1]=col[1];d[j+2]=col[2];d[j+3]=Math.round(35+Math.min(100,f)*1.65);}}if(token!==wetlandRenderToken)return;x.putImageData(im,0,0);wetlandGroup.selectAll("*").remove();wetlandGroup.append("image").attr("width",width).attr("height",height).attr("href",c.toDataURL()).attr("pointer-events","none");wetlandGroup.style("display","").raise();}
+ async function renderWetland(){if(!wetlandPixels)return;const token=++wetlandRenderToken,q=renderQualityScale(),w=Math.max(1,Math.floor(width*q)),h=Math.max(1,Math.floor(height*q)),c=document.createElement("canvas");c.width=w;c.height=h;const x=c.getContext("2d"),im=x.createImageData(w,h),d=im.data;for(let y=0;y<h;y++){if(y%8===0){if(token!==wetlandRenderToken)return;await new Promise(requestAnimationFrame);}for(let xx=0;xx<w;xx++){const p=projection.invert([(xx+.5)/q,(y+.5)/q]);if(!p||p[1]<-85||p[1]>85)continue;const sx=Math.max(0,Math.min(3599,Math.floor((p[0]+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-p[1])*10))),i=sy*3600+sx,wetlandCode=wetlandPixels[i],cl=wetlandCode&255,f=wetlandCode>>>8;if(!cl||!f)continue;const col=wetlandColor(cl),j=(y*w+xx)*4;d[j]=col[0];d[j+1]=col[1];d[j+2]=col[2];d[j+3]=Math.round(35+Math.min(100,f)*1.65);}}if(token!==wetlandRenderToken)return;x.putImageData(im,0,0);wetlandGroup.selectAll("*").remove();wetlandGroup.append("image").attr("width",width).attr("height",height).attr("href",c.toDataURL()).attr("pointer-events","none");wetlandGroup.style("display","").raise();}
  function setWetlandMode(on){wetlandEnabled=on;wetlandGroup.style("display",on?"":"none");mapboxElement.classList.toggle("wetland-mode",on);const b=document.getElementById("wetlandToggle");b.classList.toggle("active",on);b.textContent=on?"🌿 湿地レイヤー：ON":"🌿 湿地レイヤー：OFF";if(on)document.getElementById("maplabel").textContent="世界地図 · 湿地分布（GLWD v2）";}
  async function importWetlandZip(file){const b=document.getElementById("wetlandToggle"),status=document.getElementById("status");b.disabled=true;try{const z=await JSZip.loadAsync(file),mf=z.file("wetland_metadata.json"),pf=z.file("wetland_mainclass.png");if(!mf||!pf)throw Error("wetland_metadata.jsonとwetland_mainclass.pngが必要です");const m=JSON.parse(await mf.async("text"));if(m.format!=="GLWDv2-0.1deg-v1"||m.width!==3600||m.height!==1700||m.resolution_degrees!==0.1||m.encoding!=="class_red_fraction_green_percent")throw Error("湿地データの仕様が一致しません");const blob=await pf.async("blob"),pixels=await wetlandDecode(blob);await saveClimateBlob(WETLAND_RASTER_KEY,blob);await saveClimateBlob(WETLAND_META_KEY,m);wetlandPixels=pixels;wetlandReady=true;wetlandBlobAvailable=true;await renderWetland();setWetlandMode(true);status.textContent="GLWD v2湿地データを登録しました。現代分布データです。";}catch(e){status.textContent="湿地データ取り込み失敗："+e.message;}finally{b.disabled=false;document.getElementById("wetlandFile").value="";if(!wetlandEnabled)b.textContent=wetlandBlobAvailable?"🌿 湿地レイヤー：OFF":"🌿 湿地データを登録";}}
  document.getElementById("wetlandToggle").onclick=async()=>{if(wetlandEnabled){setWetlandMode(false);return;}if(!wetlandBlobAvailable){document.getElementById("wetlandFile").click();return;}const b=document.getElementById("wetlandToggle");b.disabled=true;try{await loadWetland();await renderWetland();setWetlandMode(true);}catch(e){document.getElementById("status").textContent=e.message;}finally{b.disabled=false;}};
