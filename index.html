@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.64</title>
+<title>WORLD DOMINION 1.1.65</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.64 · World in 1500
+  Prototype 1.1.65 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -1862,6 +1862,27 @@ document.getElementById("populationToggle").onclick=async()=>{
   demPixels=decoded.data;demObjectUrl=decoded.url;demReady=true;
   await renderDemRaster();return true;
  }
+ // 歴史的オアシス・隊商補給拠点データ。計算ロジックとは分離した座標データ。
+ const HISTORICAL_OASIS_NODES=[
+  {id:"siwa",region:"sahara_east",lon:25.52,lat:29.20},{id:"bahariya",region:"sahara_east",lon:28.35,lat:28.90},
+  {id:"farafra",region:"sahara_east",lon:27.06,lat:27.06},{id:"dakhla",region:"sahara_east",lon:28.50,lat:25.50},
+  {id:"kharga",region:"sahara_east",lon:30.55,lat:25.44},{id:"jaghbub",region:"sahara_east",lon:23.30,lat:24.18},
+  {id:"kufra",region:"sahara_east",lon:24.50,lat:29.75},{id:"awjila",region:"sahara_east",lon:21.29,lat:29.14},
+  {id:"ghadames",region:"sahara_west",lon:9.50,lat:30.13},{id:"gatrun",region:"sahara_west",lon:10.17,lat:24.96},
+  {id:"fezzan",region:"sahara_west",lon:13.92,lat:25.92},{id:"tassili",region:"sahara_west",lon:4.20,lat:31.28},
+  {id:"tamanrasset",region:"sahara_west",lon:-0.28,lat:27.87},{id:"bilma",region:"sahara_west",lon:7.99,lat:16.97},
+  {id:"kawar",region:"sahara_west",lon:12.92,lat:18.68},
+  {id:"wuwei",region:"hexicorridor",lon:103.83,lat:36.06},{id:"zhangye",region:"hexicorridor",lon:102.64,lat:37.93},
+  {id:"jiuquan",region:"hexicorridor",lon:100.45,lat:38.93},{id:"dunhuang",region:"hexicorridor",lon:98.49,lat:39.73},
+  {id:"shazhou",region:"hexicorridor",lon:94.66,lat:40.14},{id:"hami",region:"hexicorridor",lon:93.51,lat:42.83},
+  {id:"turfan",region:"tarim_north",lon:89.19,lat:42.95},{id:"korla",region:"tarim_north",lon:86.15,lat:41.76},
+  {id:"kuqa",region:"tarim_north",lon:82.96,lat:41.72},{id:"aksu",region:"tarim_north",lon:80.26,lat:41.17},
+  {id:"kashgar",region:"tarim_south",lon:75.99,lat:39.47},{id:"yarkand",region:"tarim_south",lon:77.25,lat:38.42},
+  {id:"khotan",region:"tarim_south",lon:79.93,lat:37.11},
+  {id:"kokand",region:"transoxiana",lon:71.78,lat:40.38},{id:"tashkent",region:"transoxiana",lon:69.24,lat:41.30},
+  {id:"samarkand",region:"transoxiana",lon:66.96,lat:39.65},{id:"bukhara",region:"transoxiana",lon:64.40,lat:39.77},
+  {id:"merv",region:"transoxiana",lon:62.20,lat:37.60},{id:"khwarazm",region:"transoxiana",lon:60.36,lat:41.38}
+ ];
  async function calculateLandTravelCost(){
   const button=document.getElementById("landTravelCostButton");
   button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
@@ -1879,75 +1900,68 @@ document.getElementById("populationToggle").onclick=async()=>{
    // 河川データに載らない歴史的オアシスと主要淡水湖の沿岸を補助水源として登録。
    // 座標は水源の代表地点。湖は湖心ではなく、利用可能な沿岸側の代表地点を置く。
    const supplementalWaterSources=[
-    // サハラ：ナイル西方・リビア砂漠・フェザーン・タファサセット周辺
-    [25.52,29.20],[28.35,28.90],[27.06,27.06],[28.50,25.50],[30.55,25.44],
-    [23.30,24.18],[24.50,29.75],[21.29,29.14],[9.50,30.13],[10.17,24.96],
-    [13.92,25.92],[4.20,31.28],[-0.28,27.87],[7.99,16.97],[12.92,18.68],
-    // 河西回廊：黄河西方から敦煌・哈密へ続く歴史的な補給拠点
-    [103.83,36.06],[102.64,37.93],[100.45,38.93],[98.49,39.73],
-    [94.66,40.14],[93.51,42.83],
-    // タリム盆地南北縁：トルファン・クチャ・アクス・カシュガル・ホータン
-    [89.19,42.95],[86.15,41.76],[82.96,41.72],[80.26,41.17],
-    [75.99,39.47],[77.25,38.42],[79.93,37.11],
-    // フェルガナ盆地・トランスオクシアナのオアシス網
-    [71.78,40.38],[69.24,41.30],[66.96,39.65],[64.40,39.77],
-    [62.20,37.60],[60.36,41.38],
-    // 主要淡水湖の沿岸代表地点（湖心ではなく岸辺を指定）
-    [14.05,13.55], // チャド湖
-    [31.80,-1.00],[33.20,-1.20],[34.00,-0.50], // ヴィクトリア湖
-    [29.20,-3.50],[29.60,-7.50], // タンガニーカ湖
-    [34.50,-10.00],[34.70,-14.00], // マラウイ湖
-    [-69.50,-15.80], // チチカカ湖
-    [108.00,53.50], // バイカル湖
-    [-90.00,47.50],[-87.00,44.00],[-82.00,45.00],[-81.00,42.00],[-77.80,43.60], // 五大湖
-    [74.80,46.20],[77.40,42.40] // バルハシ湖・イシク湖
+    ...HISTORICAL_OASIS_NODES.map(n=>[n.lon,n.lat]),
+    [14.05,13.55],[31.80,-1.00],[33.20,-1.20],[34.00,-0.50],
+    [29.20,-3.50],[29.60,-7.50],[34.50,-10.00],[34.70,-14.00],
+    [-69.50,-15.80],[108.00,53.50],
+    [-90.00,47.50],[-87.00,44.00],[-82.00,45.00],[-81.00,42.00],[-77.80,43.60],
+    [74.80,46.20],[77.40,42.40]
    ];
    for(const [lon,lat] of supplementalWaterSources){
     const x=Math.max(0,Math.min(gridW-1,Math.floor((lon+180)*10)));
     const y=Math.max(0,Math.min(gridH-1,Math.floor((85-lat)*10)));
     waterDistance[y*gridW+x]=0;
    }
-   // オアシス間の補給ネットワークを作成。単独水源の円ではなく、近接する隊商拠点間を線状回廊で結ぶ。
-   // グループを分け、異なる砂漠・盆地を不自然な直線で結ばない。最大間隔は地域ごとに設定。
    const waterCorridorInfluence=new Uint8Array(gridSize);
-   const oasisNetworks=[
-    {maxGap:270,points:[[25.52,29.20],[28.35,28.90],[27.06,27.06],[28.50,25.50],[30.55,25.44],[23.30,24.18],[24.50,29.75],[21.29,29.14]]},
-    {maxGap:300,points:[[9.50,30.13],[10.17,24.96],[13.92,25.92],[4.20,31.28],[-0.28,27.87],[7.99,16.97],[12.92,18.68]]},
-    {maxGap:260,points:[[103.83,36.06],[102.64,37.93],[100.45,38.93],[98.49,39.73],[94.66,40.14],[93.51,42.83],[89.19,42.95],[86.15,41.76],[82.96,41.72],[80.26,41.17],[75.99,39.47],[77.25,38.42],[79.93,37.11]]},
-    {maxGap:230,points:[[71.78,40.38],[69.24,41.30],[66.96,39.65],[64.40,39.77],[62.20,37.60],[60.36,41.38]]}
-   ];
+   const regionMaxGap={sahara_east:230,sahara_west:250,hexicorridor:230,tarim_north:210,tarim_south:190,transoxiana:220};
    const oasisDistanceKm=(a,b)=>{
-    const lat1=a[1]*Math.PI/180,lat2=b[1]*Math.PI/180,dLat=lat2-lat1;
-    let dLon=(b[0]-a[0])*Math.PI/180;if(dLon>Math.PI)dLon-=2*Math.PI;if(dLon< -Math.PI)dLon+=2*Math.PI;
+    const lat1=a.lat*Math.PI/180,lat2=b.lat*Math.PI/180,dLat=lat2-lat1;
+    let dLon=(b.lon-a.lon)*Math.PI/180;if(dLon>Math.PI)dLon-=2*Math.PI;if(dLon< -Math.PI)dLon+=2*Math.PI;
     const h=Math.sin(dLat/2)**2+Math.cos(lat1)*Math.cos(lat2)*Math.sin(dLon/2)**2;
     return 6371*2*Math.asin(Math.min(1,Math.sqrt(h)));
    };
+   const edgeKey=(a,b)=>a.id<b.id?a.id+"|"+b.id:b.id+"|"+a.id;
+   const edgeCandidates=new Map();
+   for(const node of HISTORICAL_OASIS_NODES){
+    const nearby=HISTORICAL_OASIS_NODES.filter(other=>other!==node&&other.region===node.region)
+     .map(other=>({other,d:oasisDistanceKm(node,other)})).sort((a,b)=>a.d-b.d).slice(0,2);
+    for(const item of nearby)if(item.d<=(regionMaxGap[node.region]||180))edgeCandidates.set(edgeKey(node,item.other),[node,item.other,item.d]);
+   }
+   const edgeIsPassable=(a,b)=>{
+    const d=oasisDistanceKm(a,b),samples=Math.max(2,Math.ceil(d/12));
+    let elevationSum=0,highCount=0,blocked=0;
+    for(let n=0;n<=samples;n++){
+     const t=n/samples,lat=a.lat+(b.lat-a.lat)*t;
+     let lon=a.lon+(b.lon-a.lon)*t;if(lon>180)lon-=360;if(lon< -180)lon+=360;
+     const sx=Math.max(0,Math.min(3599,Math.floor((lon+180)*10))),sy=Math.max(0,Math.min(1699,Math.floor((85-lat)*10)));
+     const elev=demElevationAt(sx,sy),code=gbluSuitabilityPixels?gbluSuitabilityPixels[(sy*3600+sx)*4]:0;
+     if(elev===null||code===0){blocked++;continue;}
+     elevationSum+=elev;if(elev>3800)highCount++;
+     if(elev>4800||code>=20)blocked++;
+    }
+    const validSamples=samples+1-blocked;
+    if(validSamples<(samples+1)*.72||highCount>Math.max(1,(samples+1)*.18))return false;
+    return validSamples>0&&elevationSum/validSamples<3000;
+   };
    const markWaterCorridor=(a,b)=>{
-    let dLon=b[0]-a[0];if(dLon>180)dLon-=360;if(dLon< -180)dLon+=360;
-    const midLat=(a[1]+b[1])*.5,approxKm=Math.hypot(dLon*111.2*Math.cos(midLat*Math.PI/180),(b[1]-a[1])*111.2);
+    let dLon=b.lon-a.lon;if(dLon>180)dLon-=360;if(dLon< -180)dLon+=360;
+    const midLat=(a.lat+b.lat)*.5,approxKm=Math.hypot(dLon*111.2*Math.cos(midLat*Math.PI/180),(b.lat-a.lat)*111.2);
     const steps=Math.max(1,Math.ceil(approxKm/5));
     for(let n=0;n<=steps;n++){
-     const t=n/steps,lon=a[0]+dLon*t,lat=a[1]+(b[1]-a[1])*t;
-     const cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
-     const radius=3;
-     for(let oy=-radius;oy<=radius;oy++)for(let ox=-radius;ox<=radius;ox++){
+     const t=n/steps,lon=a.lon+dLon*t,lat=a.lat+(b.lat-a.lat)*t,cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
+     for(let oy=-4;oy<=4;oy++)for(let ox=-4;ox<=4;ox++){
       const gx=(cx+ox+3600)%3600,gy=cy+oy;if(gy<0||gy>=1700)continue;
       const cellLon=(gx+.5)/10-180,cellLat=85-(gy+.5)/10;
       let dx=cellLon-lon;if(dx>180)dx-=360;if(dx< -180)dx+=360;
       const km=Math.hypot(dx*111.2*Math.cos(lat*Math.PI/180),(cellLat-lat)*111.2);
-      if(km>38)continue;
-      const influence=Math.round(255*Math.max(0,1-km/38));
-      const idx=gy*gridW+gx;if(influence>waterCorridorInfluence[idx])waterCorridorInfluence[idx]=influence;
+      if(km>48)continue;
+      const t= Math.max(0,1-km/48),influence=Math.round(255*t*t*(3-2*t)),idx=gy*gridW+gx;
+      if(influence>waterCorridorInfluence[idx])waterCorridorInfluence[idx]=influence;
      }
     }
    };
    let oasisLinks=0;
-   for(const network of oasisNetworks){
-    for(let i=0;i<network.points.length;i++)for(let j=i+1;j<network.points.length;j++){
-     const a=network.points[i],b=network.points[j];
-     if(oasisDistanceKm(a,b)<=network.maxGap){markWaterCorridor(a,b);oasisLinks++;}
-    }
-   }
+   for(const [a,b] of edgeCandidates.values())if(edgeIsPassable(a,b)){markWaterCorridor(a,b);oasisLinks++;}
    // 2パスの近似距離変換。東西距離は緯度に応じて短縮し、0.1度格子の地上距離に近づける。
    for(let y=0;y<gridH;y++){
     if(y%100===0)await new Promise(resolve=>requestAnimationFrame(resolve));
