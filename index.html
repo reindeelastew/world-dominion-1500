@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.59</title>
+<title>WORLD DOMINION 1.1.60</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.59 · World in 1500
+  Prototype 1.1.60 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -3748,6 +3748,9 @@ function renderHistory(){
  if(showPolities)renderPolities();
  // 生成直後の候補経路は、現在の歴史レイヤー表示が政治・文化でも必ず見せる。
  if(showTrade||tradeRoutePreview)renderTrade();
+
+ // 「交易網」を選択したときだけ、交易路を他の地図レイヤーより前面に表示する。
+ if(showTrade)historyGroup.raise();
 
  updateScreenMarkers(d3.zoomTransform(svg.node()));
 }
