@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.86</title>
+<title>WORLD DOMINION 1.1.87</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.86 · World in 1500
+  Prototype 1.1.87 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -570,16 +570,19 @@ const overlayGroup=svg.append("g").attr("class","screen-overlay");
 // 東西方向のワールドラップ。地図本体を左右に複製し、端を越えても地図が続くようにする。
 const worldMapWidth=Math.abs(projection([180,0])[0]-projection([-180,0])[0]);
 const worldCopies=[];
-// SVG複製側の参照が新しい画像へ切り替わった後で、旧Blob URLを解放する。
+// <use> はrootGroupを直接参照するため、地図DOMの同期処理は不要。
+// 古い地形Blob URLだけを短い猶予時間の後にまとめて解放する。
 const worldCopyObjectUrlsToRevoke=new Set();
+let worldCopyObjectUrlRevokeTimer=0;
 function queueWorldCopyObjectUrlRevocation(url){
- if(url&&url.startsWith("blob:"))worldCopyObjectUrlsToRevoke.add(url);
-}
-function syncWorldCopies(){
- // <use> は元のrootGroupを直接参照するため、地図DOMの複製・再構築は不要。
- // ここでは参照先の画像が切り替わった後、不要になった旧Blob URLだけを解放する。
- for(const url of worldCopyObjectUrlsToRevoke)URL.revokeObjectURL(url);
- worldCopyObjectUrlsToRevoke.clear();
+ if(!url||!url.startsWith("blob:"))return;
+ worldCopyObjectUrlsToRevoke.add(url);
+ if(worldCopyObjectUrlRevokeTimer)clearTimeout(worldCopyObjectUrlRevokeTimer);
+ worldCopyObjectUrlRevokeTimer=setTimeout(()=>{
+  worldCopyObjectUrlRevokeTimer=0;
+  for(const oldUrl of worldCopyObjectUrlsToRevoke)URL.revokeObjectURL(oldUrl);
+  worldCopyObjectUrlsToRevoke.clear();
+ },250);
 }
 function updateWorldCopyTransforms(transform){
  const period=worldMapWidth*transform.k;
@@ -606,29 +609,7 @@ for(const slot of [-1,0,1]){
  svg.node().insertBefore(copy,overlayGroup.node());
  worldCopies.push(copy);
 }
-syncWorldCopies();
 updateWorldCopyTransforms(d3.zoomIdentity);
-// 地図内容の更新をフレーム単位で集約する。ドラッグ中は複製地図の再生成を止め、
-// 操作終了後に最新のズーム変換を使って一度だけ同期する。
-let mapGestureActive=false,worldCopySyncPending=false,worldCopySyncTimer=0;
-function scheduleWorldCopySync(){
- worldCopySyncPending=true;
- if(mapGestureActive||worldCopySyncTimer)return;
- // UIの連続更新を短時間まとめ、同じフレームでの全DOM複製を何度も行わない。
- worldCopySyncTimer=setTimeout(()=>{
-  worldCopySyncTimer=0;
-  if(mapGestureActive)return;
-  if(!worldCopySyncPending)return;
-  worldCopySyncPending=false;
-  syncWorldCopies();
-  updateWorldCopyTransforms(d3.zoomTransform(svg.node()));
- },120);
-}
-const worldCopyObserver=new MutationObserver(records=>{
- const relevant=records.some(record=>!(record.target===rootGroup.node()&&record.type==="attributes"&&record.attributeName==="transform"));
- if(relevant)scheduleWorldCopySync();
-});
-worldCopyObserver.observe(rootGroup.node(),{childList:true,subtree:true,attributes:true});
 
 
 const defs=svg.append("defs");
@@ -3397,7 +3378,6 @@ function updateScreenMarkers(transform){
 const zoom=d3.zoom()
  .scaleExtent([1,40])
  .on("zoom",event=>{
-  mapGestureActive=true;
   // 移動中に開始済みのラスタ描画が古い表示範囲で完了しないよう即時キャンセル。
   // 描画結果が遅れて追加されると、旧座標の地図片が一瞬現れて跳ね戻ったように見える。
   terrainRenderToken++;
@@ -3409,9 +3389,7 @@ const zoom=d3.zoom()
  })
  .on("end",()=>{
   // 地図の平行移動量は折り返さず、複製地図の配置で東西ラップを維持する。
-  mapGestureActive=false;
   const current=d3.zoomTransform(svg.node());
-  if(worldCopySyncPending)scheduleWorldCopySync();
   if(riversEnabled){updateRiverResolution(current).catch(error=>console.error("River zoom update failed:",error));}
   if(terrainReady&&terrainEnabled){
    renderTerrainForCurrentView().catch(error=>console.error("GBLU zoom render failed:",error));
