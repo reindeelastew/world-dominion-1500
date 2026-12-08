@@ -1995,41 +1995,10 @@ document.getElementById("populationToggle").onclick=async()=>{
      waterDistance[i]=Math.min(65535,d);
     }
    }
-   // 大河川沿いは水・食料・水運・集落へのアクセスが得やすいため、河川回廊ボーナスを付与。
-   let riverFeatures=[];
-   try{const riverData=await fetchRiverDataset("50m");riverFeatures=(riverData.features||[]).filter(f=>f.properties?.featurecla==="River");}
-   catch(error){console.warn("河川ボーナス用データを読み込めません:",error);}
-   // 元データと同じ0.1度格子（約11km・赤道付近）で計算する。
-   const scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH),riverBonus=new Uint8Array(gridW*gridH);
-   const markRiverLine=(coords,baseBonus)=>{
-    if(!Array.isArray(coords)||coords.length<2)return;
-    for(let i=1;i<coords.length;i++){
-     const a=coords[i-1],b=coords[i];
-     if(!Array.isArray(a)||!Array.isArray(b)||typeof a[0]!=="number"||typeof b[0]!=="number")continue;
-     const lon1=a[0],lat1=a[1];let deltaLon=b[0]-lon1;
-     if(deltaLon>180)deltaLon-=360;if(deltaLon< -180)deltaLon+=360;
-     const steps=Math.max(1,Math.ceil(Math.max(Math.abs(deltaLon)*Math.cos((lat1+b[1])*.5*Math.PI/180),Math.abs(b[1]-lat1))/.04));
-     for(let step=0;step<=steps;step++){
-      const t=step/steps,lon=lon1+deltaLon*t,lat=lat1+(b[1]-lat1)*t;
-      const cx=Math.floor((lon+180)*10),cy=Math.floor((85-lat)*10);
-      for(let oy=-2;oy<=2;oy++)for(let ox=-2;ox<=2;ox++){
-       const gx=(cx+ox+3600)%3600,gy=cy+oy;if(gy<0||gy>=1700)continue;
-       const cellLon=(gx+.5)/10-180,cellLat=85-(gy+.5)/10;
-       let dLon=cellLon-lon;if(dLon>180)dLon-=360;if(dLon< -180)dLon+=360;
-       const dx=dLon*111.2*Math.cos(lat*Math.PI/180),dy=(cellLat-lat)*111.2,dist=Math.hypot(dx,dy);
-       if(dist>22)continue;
-       const bonus=Math.round(baseBonus*(1-dist/22)),idx=gy*3600+gx;
-       if(bonus>riverBonus[idx])riverBonus[idx]=bonus;
-      }
-     }
-    }
-   };
-   for(const feature of riverFeatures){
-    const rank=Number(feature.properties?.scalerank)||4,baseBonus=rank<=1?30:rank===2?26:rank===3?22:18;
-    const geom=feature.geometry;if(!geom)continue;
-    const lines=geom.type==="LineString"?[geom.coordinates]:geom.type==="MultiLineString"?geom.coordinates:[];
-    for(const line of lines)markRiverLine(line,baseBonus);
-   }
+   // 河川を陸上移動の直接ボーナスにはしない。
+   // 河川ラスターは上のwaterDistanceの水源としてのみ使い、乾燥度に応じた補給負担の軽減へ反映する。
+   // 河岸そのものの通行障害は、標高・傾斜・湿地・過湿の各レイヤーで別に評価する。
+   const scores=new Uint8Array(gridW*gridH),valid=new Uint8Array(gridW*gridH);
    // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
    const vegetationPenalty=[60,45,30,5,15,10,5,18,18,14,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
@@ -2112,7 +2081,7 @@ document.getElementById("populationToggle").onclick=async()=>{
      const waterInfluence=waterInfluenceRaw*waterInfluenceRaw*(3-2*waterInfluenceRaw);
      const localWaterBonus=8*waterInfluence*Math.min(1,dryness+.25);
      const networkBonus=24*networkInfluence*Math.min(1,dryness+.2);
-     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+riverBonus[index]+localWaterBonus+networkBonus)));
+     scores[index]=Math.max(0,Math.min(100,Math.round(100-totalPenalty-dryStretchPenalty+localWaterBonus+networkBonus)));
      valid[index]=1;
     }
    }
@@ -2166,7 +2135,7 @@ document.getElementById("populationToggle").onclick=async()=>{
    landTravelCostGroup.style("display",null).raise();
    landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
    button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
-   document.getElementById("status").textContent="標高・傾斜・気候・植生に加え、河川とオアシス間の補給ネットワークを反映しました。";
+   document.getElementById("status").textContent="標高・傾斜・気候・植生に加え、乾燥度に応じた河川・湖沼・オアシスの補給効果を反映しました。";
   }catch(error){
    console.error("Land travel cost calculation failed:",error);
    button.textContent="🧭 陸上通行コストを計算";
