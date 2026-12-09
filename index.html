@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.93</title>
+<title>WORLD DOMINION 1.1.94</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.93 · World in 1500
+  Prototype 1.1.94 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -2042,15 +2042,32 @@ const HISTORICAL_ROADS_1500=[
  {id:"rhine_danube",name:"ライン・ドナウ流域街道",region:"中欧",level:1,wheelAccess:58,points:[[4.35,50.85],[5.1,51.2],[6.96,50.94],[8.68,50.11],[9.18,48.8],[10.0,48.4],[11.08,49.45],[12.1,49.0],[13.46,48.57],[14.42,50.08],[16.37,48.21]],info:"低地地方・ライン流域・南ドイツ・ボヘミア方面を結ぶ中欧の陸上交通路の概略。河川舟運とは区別する。"}
 
 ];
+// 道路属性のデータ分離。現段階では既存の移動計算に接続せず、互換性を保ったまま保持する。
+// level: 総合整備度 / surface: 路面材質 / wheelAccess: 荷車適性
+// capacity: 道路の輸送容量(0-100) / allWeather: 全天候通行性(0-100)
+const ROAD_SURFACES=["natural","earth","gravel","stone","macadam","asphalt","concrete","special"];
+function normalizeRoadInfrastructure(road){
+ const level=Math.max(0,Math.min(8,Number(road.level)||0));
+ const wheelAccess=Math.max(0,Math.min(100,Number(road.wheelAccess)||0));
+ const inferredSurface=wheelAccess<10?"caravan_track":level>=5?"asphalt":level>=3?"stone":level===2?"gravel":"earth";
+ const capacityDefaults=[8,22,42,62,78,88,94,98,100];
+ const weatherDefaults=[5,18,38,58,72,88,94,97,99];
+ return {...road,
+  surface:typeof road.surface==="string"?road.surface:inferredSurface,
+  capacity:Number.isFinite(Number(road.capacity))?Math.max(0,Math.min(100,Number(road.capacity))):capacityDefaults[level],
+  allWeather:Number.isFinite(Number(road.allWeather))?Math.max(0,Math.min(100,Number(road.allWeather))):weatherDefaults[level]
+ };
+}
+HISTORICAL_ROADS_1500.forEach((road,index)=>{HISTORICAL_ROADS_1500[index]=normalizeRoadInfrastructure(road);});
 const PLAYER_ROADS_KEY="world-dominion-player-roads-v1";
 let playerRoadSegments=[];
-try{playerRoadSegments=JSON.parse(localStorage.getItem(PLAYER_ROADS_KEY)||"[]");if(!Array.isArray(playerRoadSegments))playerRoadSegments=[];}catch(error){playerRoadSegments=[];}
-function savePlayerRoadSegment(name,points,level,wheelAccess=50){
+try{playerRoadSegments=JSON.parse(localStorage.getItem(PLAYER_ROADS_KEY)||"[]");if(!Array.isArray(playerRoadSegments))playerRoadSegments=[];playerRoadSegments=playerRoadSegments.map(normalizeRoadInfrastructure);}catch(error){playerRoadSegments=[];}
+function savePlayerRoadSegment(name,points,level,wheelAccess=50,infrastructure={}){
  if(!Number.isInteger(level)||level<0||level>4)throw new Error("道路レベルは0～4で指定してください。");
  if(level===0)playerRoadSegments=playerRoadSegments.filter(r=>r.name!==name);
  else{
   if(!Array.isArray(points)||points.length<2)throw new Error("道路には2点以上の座標が必要です。");
-  playerRoadSegments.push({id:"player-road-"+Date.now()+"-"+playerRoadSegments.length,name:String(name||"プレイヤー道路"),region:"プレイヤー建設",level,wheelAccess:Math.max(0,Math.min(100,Number(wheelAccess)||0)),points:points.map(p=>[Number(p[0]),Number(p[1])])});
+  playerRoadSegments.push(normalizeRoadInfrastructure({id:"player-road-"+Date.now()+"-"+playerRoadSegments.length,name:String(name||"プレイヤー道路"),region:"プレイヤー建設",level,wheelAccess:Math.max(0,Math.min(100,Number(wheelAccess)||0)),surface:infrastructure.surface,capacity:infrastructure.capacity,allWeather:infrastructure.allWeather,points:points.map(p=>[Number(p[0]),Number(p[1])])}));
  }
  localStorage.setItem(PLAYER_ROADS_KEY,JSON.stringify(playerRoadSegments));
  rebuildLandTravelRoadGrid();renderHistoricalRoads();return true;
@@ -2087,7 +2104,7 @@ function renderHistoricalRoads(){
   .each(function(d){d3.select(this).selectAll("title").data([d]).join("title").text(d=>d.name+"（道路レベル "+d.level+"／荷車適性 "+d.wheelAccess+"%）");});
  historicalRoadGroup.style("display",historicalRoadsEnabled?"":"none");
 }
-window.addPlayerRoadSegment=(name,points,level,wheelAccess=50)=>savePlayerRoadSegment(name,points,level,wheelAccess);
+window.addPlayerRoadSegment=(name,points,level,wheelAccess=50,infrastructure={})=>savePlayerRoadSegment(name,points,level,wheelAccess,infrastructure);
 async function loadLandTravelCostCache(){
  const entry=await getClimateBlob(LAND_TRAVEL_CACHE_KEY);
  const length=3600*1700,total=length*5;
