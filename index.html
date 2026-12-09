@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.95</title>
+<title>WORLD DOMINION 1.1.96</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.95 · World in 1500
+  Prototype 1.1.96 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -405,7 +405,7 @@ footer{
  <input id="climateMonthlyFile" type="file" accept=".zip,application/zip" hidden>
  <div class="dem-controls"><button id="demToggle" type="button">⛰ 標高データを読み込む</button></div>
  <div class="travel-cost-controls"><button id="landTravelCostButton" type="button">🧭 陸上通行コストを計算</button></div>
- <div class="land-travel-cost-note">総合通行しやすさ：緑ほど移動しやすく、赤ほど困難（地形・気候・植生・湿地・河川・湖沼・オアシスへの水アクセス）</div>
+ <div class="land-travel-cost-note">総合通行しやすさ：緑ほど移動しやすく、赤ほど困難（地形・月別気候・年間植生・水アクセス）。湿地補正は現状のまま。<br><b id="landTravelCostMonth">月別気候：未適用</b></div>
  <input id="demFile" type="file" accept=".zip,application/zip" hidden>
  <div class="wetland-controls"><button id="wetlandToggle" type="button">🌿 湿地データを登録</button></div>
  <input id="wetlandFile" type="file" accept=".zip,application/zip" hidden>
@@ -658,7 +658,8 @@ const demGroup=mapGroup.append("g")
 let landTravelCostReady=false;
 let landTravelRasterRenderToken=0;
 let landTravelRouteScores=null,landTravelRouteValid=null,landTravelWaterPenalty=null,landTravelTerrainClass=null,landTravelSlope=null;
-let landTravelBasePenalty=null,landTravelClimatePenalty=null;
+let landTravelBasePenalty=null,landTravelClimatePenalty=null,landTravelWaterBonus=null;
+let landTravelMonthlyUpdateToken=0,landTravelAppliedMonth=0;
 let landTravelRoadLevel=null,landTravelRoadWheelAccess=null;
 let customTradeRoutes=[];
 try{customTradeRoutes=JSON.parse(localStorage.getItem('world-dominion-custom-trade-routes-v1')||'[]');if(!Array.isArray(customTradeRoutes))customTradeRoutes=[];}catch(error){customTradeRoutes=[];}
@@ -1263,10 +1264,15 @@ checkStoredGblu();
   return true;
  }
  async function refreshMonthlyClimateForCurrentDate(){
-  if(!climateEnabled||!climateReady||!monthlyClimateBlobAvailable||!(climateMode==="temperature"||climateMode==="precipitation"))return;
-  if(monthlyClimateLoadedMonth===month)return;
-  try{await loadMonthlyClimate(month);renderClimateRaster();}
-  catch(error){console.error("Monthly climate refresh failed:",error);document.getElementById("status").textContent=error.message||"月別気候を更新できませんでした";}
+  if(!monthlyClimateBlobAvailable)return;
+  const updateClimateView=climateEnabled&&climateReady&&(climateMode==="temperature"||climateMode==="precipitation");
+  const updateTravelCost=landTravelCostReady&&landTravelAppliedMonth!==month;
+  if(!updateClimateView&&!updateTravelCost)return;
+  try{
+   if(monthlyClimateLoadedMonth!==month)await loadMonthlyClimate(month);
+   if(updateClimateView)renderClimateRaster();
+   if(updateTravelCost)await updateLandTravelCostForMonth(true);
+  }catch(error){console.error("Monthly climate refresh failed:",error);document.getElementById("status").textContent=error.message||"月別気候を更新できませんでした";}
  }
  function climateTemperatureAt(i){
   const pixels=climateMode==="temperature"&&monthlyClimateLoadedMonth===month&&monthlyClimateTempPixels?monthlyClimateTempPixels:climateTempPixels;
@@ -1691,7 +1697,9 @@ document.getElementById("climateFile").addEventListener("change",event=>{
    }
    await saveClimateBlob(CLIMATE_MONTHLY_META_KEY,meta);
    monthlyClimateBlobAvailable=true;monthlyClimateLoadedMonth=0;monthlyClimateTempPixels=null;monthlyClimatePrecipPixels=null;
-   if(climateReady&&(climateMode==="temperature"||climateMode==="precipitation")){await loadMonthlyClimate(month);renderClimateRaster();}
+   await loadMonthlyClimate(month);
+   if(climateReady&&(climateMode==="temperature"||climateMode==="precipitation"))renderClimateRaster();
+   if(landTravelCostReady)await updateLandTravelCostForMonth(true);
    document.getElementById("status").textContent="CHELSA v2.1の月別気温・降水量を登録しました。ゲーム内の日付に合わせて月ごとに切り替わります（1981–2010年平年値）。";
   }catch(error){
    console.error("Monthly climate import failed:",error);
@@ -2124,6 +2132,71 @@ async function saveLandTravelCostCache(arrays){
  }
  await saveClimateBlob(LAND_TRAVEL_CACHE_KEY,{format:LAND_TRAVEL_CACHE_FORMAT,width:3600,height:1700,buffer});
 }
+async function updateLandTravelCostForMonth(render=true){
+ if(!landTravelCostReady||!monthlyClimateBlobAvailable||!monthlyClimateTempPixels||!monthlyClimatePrecipPixels)return false;
+ const token=++landTravelMonthlyUpdateToken,targetMonth=monthlyClimateLoadedMonth;
+ if(targetMonth!==month)return false;
+ const status=document.getElementById("status");
+ const monthLabel=document.getElementById("landTravelCostMonth");
+ if(monthLabel)monthLabel.textContent="月別気候を反映中："+targetMonth+"月…";
+ try{
+  if(!climateReady)await loadClimate();
+  if(!demReady)await loadDem();
+  if(token!==landTravelMonthlyUpdateToken)return false;
+  const gridSize=3600*1700,monthlyTemp=monthlyClimateTempPixels,monthlyRain=monthlyClimatePrecipPixels;
+  const annualTempPixels=climateTempPixels,annualRainPixels=climatePrecipPixels;
+  const vegetationPenalty=[60,45,30,5,15,10,5,18,18,14,30,40,35,58,92,50,70,38];
+  const thermalPenalty=t=>{
+   if(t< -20)return 85;if(t< -10)return 65;if(t<0)return 42;if(t<5)return 20;
+   if(t<=28)return 0;if(t<=34)return (t-28)*5;return Math.min(85,30+(t-34)*9);
+  };
+  const wetnessPenalty=p=>{
+   if(p<=1800)return 0;
+   if(p<=2800)return (p-1800)*.025;
+   if(p<=4000)return 25+(p-2800)*.035;
+   return Math.min(85,67+(p-4000)*.015);
+  };
+  const updatedClimatePenalty=landTravelClimatePenalty;
+  let sliceStartedAt=performance.now();
+  for(let i=0;i<gridSize;i++){
+   if((i&8191)===0&&performance.now()-sliceStartedAt>=10){
+    if(token!==landTravelMonthlyUpdateToken)return false;
+    await new Promise(resolve=>requestAnimationFrame(resolve));sliceStartedAt=performance.now();
+   }
+   if(!landTravelRouteValid[i])continue;
+   const tCode=monthlyTemp[i],pCode=monthlyRain[i];
+   const annualTCode=annualTempPixels[i],annualPCode=annualRainPixels[i];
+   if(annualTCode===0||annualPCode===0)continue;
+   const temp=tCode===0?(annualTCode-10000)/10:(tCode-10000)/10;
+   const rain=pCode===0?annualPCode-1:(pCode-1);
+   const elevation=demElevationAt(i%3600,Math.floor(i/3600));
+   const adjustedTemp=temp-(elevation===null?0:elevation*.006);
+   const vegetation=landTravelTerrainClass[i];
+   const vegetationFriction=(vegetationPenalty[vegetation]??30)*.70;
+   // 月降水量を年換算して既存の過湿閾値に入力。年間乾燥度・水源距離は固定のまま。
+   const monthlyRainAnnualized=rain*12;
+   const monthlyClimatePenalty=thermalPenalty(adjustedTemp)*.28+
+    vegetationFriction*.25+wetnessPenalty(monthlyRainAnnualized)*.09;
+   updatedClimatePenalty[i]=Math.max(0,Math.min(100,Math.round(monthlyClimatePenalty)));
+   const combinedPenalty=Math.min(100,landTravelBasePenalty[i]+monthlyClimatePenalty);
+   const bonus=landTravelWaterBonus?landTravelWaterBonus[i]:0;
+   landTravelRouteScores[i]=Math.max(0,Math.min(100,Math.round(
+    100-combinedPenalty-landTravelWaterPenalty[i]+bonus
+   )));
+  }
+  if(token!==landTravelMonthlyUpdateToken)return false;
+  landTravelAppliedMonth=targetMonth;
+  if(monthLabel)monthLabel.textContent="月別気候を反映中："+targetMonth+"月（CHELSA平年値）";
+  if(render)await renderLandTravelCostRaster();
+  if(token!==landTravelMonthlyUpdateToken)return false;
+  if(monthLabel)monthLabel.textContent="月別気候："+targetMonth+"月適用済み（湿地補正は固定）";
+  if(status)status.textContent="陸上通行コストを"+targetMonth+"月の気温・降水量で更新しました。植生帯・水源距離・湿地補正は固定です。";
+  return true;
+ }catch(error){
+  if(monthLabel)monthLabel.textContent="月別気候の更新に失敗";
+  throw error;
+ }
+}
 async function renderLandTravelCostRaster(){
  if(!landTravelRouteScores||!landTravelRouteValid)return false;
  const token=++landTravelRasterRenderToken,qualityScale=renderQualityScale()*2;
@@ -2385,10 +2458,20 @@ async function calculateLandTravelCost(){
    catch(cacheError){console.warn("陸上通行コストのキャッシュ保存をスキップしました:",cacheError);}
    }
    landTravelRouteScores=scores;landTravelRouteValid=valid;landTravelWaterPenalty=waterPenaltyGrid;landTravelTerrainClass=terrainClassGrid;landTravelSlope=slopeGrid;landTravelBasePenalty=basePenaltyGrid;landTravelClimatePenalty=climatePenaltyGrid;
-   rebuildLandTravelRoadGrid();await renderLandTravelCostRaster();
-   landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
+   landTravelWaterBonus=new Uint8Array(gridSize);
+   for(let i=0;i<gridSize;i++){
+    if(!valid[i])continue;
+    const fixedPenalty=Math.min(100,basePenaltyGrid[i]+climatePenaltyGrid[i]);
+    const withoutBonus=Math.round(100-fixedPenalty-waterPenaltyGrid[i]);
+    landTravelWaterBonus[i]=Math.max(0,Math.min(8,scores[i]-withoutBonus));
+   }
+   rebuildLandTravelRoadGrid();
+   landTravelCostReady=true;
+   if(monthlyClimateBlobAvailable){await loadMonthlyClimate(month);await updateLandTravelCostForMonth(false);}
+   await renderLandTravelCostRaster();
+   mapboxElement.classList.add("land-travel-cost-mode");
    button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
-   document.getElementById("status").textContent="標高・傾斜・気候・植生に加え、乾燥度に応じた河川・湖沼・オアシスの補給効果を反映しました。";
+   document.getElementById("status").textContent=monthlyClimateBlobAvailable?("標高・傾斜・"+month+"月の気温・降水量・年間植生・水アクセスを反映しました。湿地補正は固定です。"):"標高・傾斜・年平均気候・植生・水アクセスを反映しました。月別気候データを登録すると季節変化が有効になります。";
   }catch(error){
    console.error("Land travel cost calculation failed:",error);
    button.textContent="🧭 陸上通行コストを計算";
