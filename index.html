@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.96</title>
+<title>WORLD DOMINION 1.1.97</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -235,6 +235,9 @@ footer{
 .management-card .management-hint{font-size:11px;color:var(--muted);line-height:1.6}
 .management-card button{width:100%;margin-top:9px;background:#655536;border-color:var(--gold)}
 .management-card button:disabled{opacity:.55;cursor:default}
+#technologyPanel select{width:100%;margin-top:7px;font-size:11px}
+#technologyPanel button{font-size:11px}
+#technologyResearchStatus,#technologyTradeInfo,#technologyKnownList,#technologyLog{font-size:10px;line-height:1.65;color:#c8d7dc;white-space:pre-line;margin-top:7px}
 
 .city-point{cursor:pointer}
 .culture-area{cursor:pointer}
@@ -307,7 +310,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.96 · World in 1500
+  Prototype 1.1.97 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -451,6 +454,17 @@ footer{
   <h3 id="managementNationName">操作国未選択</h3>
   <div id="managementNationInfo" class="management-hint">政治地図上の国家をクリックして選択してください。</div>
   <button type="button" id="setPlayerNation" disabled>この国家を操作する</button>
+ </div>
+ <div class="section">TECHNOLOGY</div>
+ <div id="technologyPanel" class="management-card">
+  <h3>技術発展</h3>
+  <div id="technologyNationInfo" class="management-hint">国家を選択すると技術状況を表示します。</div>
+  <select id="technologyResearchSelect" aria-label="研究する技術" disabled><option>国家を選択してください</option></select>
+  <button type="button" id="startTechnologyResearch" disabled>研究対象を設定</button>
+  <div id="technologyResearchStatus"></div>
+  <div id="technologyTradeInfo"></div>
+  <div id="technologyKnownList"></div>
+  <div id="technologyLog"></div>
  </div>
  <div class="section">SYSTEM STATUS</div>
  <div id="status" style="font-size:11px;color:var(--muted)">初期化中</div>
@@ -3107,6 +3121,8 @@ async function loadWorldPolities1500(){
  });
  if(!worldPolities1500.length)throw new Error("1502年の政治組織が見つかりませんでした");
  initializeAIStates();
+ initializeTechnologyStates();
+ buildTradePartnerGraph();
   polityDataStatus="Cliopatria 1502年データ";
  updateGameModeUI();
 }
@@ -3190,6 +3206,211 @@ document.getElementById("aiToggle").onclick=()=>{
  b.classList.toggle("active",aiEnabled);
  document.getElementById("aiStatus").textContent=aiEnabled?"次の年代進行からAIが再開します。":"AIの意思決定を停止しました。";
 };
+
+
+// ==========================================
+// TECHNOLOGY: RESEARCH & TRADE DIFFUSION
+// ==========================================
+const TECHNOLOGY_STORAGE_KEY="world-dominion-technology-states-v1";
+const TECHNOLOGIES=[
+ {id:"agriculture",name:"農耕技術",category:"農業",requires:[],spread:1,difficulty:.1,secrecy:0,base:true},
+ {id:"metallurgy",name:"金属加工",category:"冶金",requires:[],spread:1,difficulty:.1,secrecy:0,base:true},
+ {id:"writing",name:"文字・記録技術",category:"学術",requires:[],spread:1,difficulty:.1,secrecy:0,base:true},
+ {id:"sailing",name:"帆走技術",category:"交通",requires:[],spread:1,difficulty:.1,secrecy:0,base:true},
+ {id:"wheel",name:"車輪技術",category:"交通",requires:[],spread:1,difficulty:.1,secrecy:0,base:true},
+ {id:"irrigation",name:"高度な灌漑",category:"農業",requires:["agriculture"],spread:.88,difficulty:.42,secrecy:.06,sources:["Ming","Vijayanagara","Mamluk","Inca","Aztec","Khmer","Ottoman"]},
+ {id:"crop_rotation",name:"輪作・農地改良",category:"農業",requires:["agriculture"],spread:.82,difficulty:.48,secrecy:.08,sources:["England","France","Holy Roman","Portugal","Netherlands"]},
+ {id:"blast_furnace",name:"高炉・製鉄改良",category:"冶金",requires:["metallurgy"],spread:.48,difficulty:.72,secrecy:.22,sources:["Ming","Holy Roman","England","Ottoman"]},
+ {id:"compass_navigation",name:"羅針盤航海術",category:"交通",requires:["sailing"],spread:.86,difficulty:.5,secrecy:.12,sources:["Ming","Portugal","Ottoman","Malacca","Gujarat"]},
+ {id:"printing_press",name:"活版印刷",category:"学術",requires:["writing"],spread:.72,difficulty:.62,secrecy:.18,sources:["Holy Roman","Venice","Ming","Joseon","Japan"]},
+ {id:"gunpowder_artillery",name:"火薬兵器・大砲",category:"軍事",requires:["metallurgy"],spread:.42,difficulty:.82,secrecy:.58,sources:["Ming","Ottoman","Mamluk","Portugal","Castile","France","England","Muscovy","Japan","Vijayanagara"]},
+ {id:"double_entry_bookkeeping",name:"複式簿記",category:"行政",requires:["writing"],spread:.58,difficulty:.55,secrecy:.18,sources:["Venice","Genoa","Florence","Portugal","Castile"]},
+ {id:"oceanic_navigation",name:"外洋航海術",category:"交通",requires:["sailing","compass_navigation"],spread:.64,difficulty:.78,secrecy:.25,sources:["Portugal","Castile","Ming","Ottoman","Gujarat"]},
+ {id:"advanced_shipbuilding",name:"大型外洋船建造",category:"建築",requires:["sailing","metallurgy"],spread:.52,difficulty:.76,secrecy:.3,sources:["Ming","Portugal","Venice","Ottoman","Malacca","Japan"]}
+];
+const TECHNOLOGY_BY_ID=Object.fromEntries(TECHNOLOGIES.map(t=>[t.id,t]));
+const BASE_TECHNOLOGIES=TECHNOLOGIES.filter(t=>t.base).map(t=>t.id);
+let technologyStates={};
+let tradePartnerGraph=[];
+function saveTechnologyStates(){
+ try{localStorage.setItem(TECHNOLOGY_STORAGE_KEY,JSON.stringify(technologyStates));}
+ catch(error){console.warn("Technology state could not be saved:",error);}
+}
+function initializeTechnologyStates(){
+ let saved={};
+ try{saved=JSON.parse(localStorage.getItem(TECHNOLOGY_STORAGE_KEY)||"{}")||{};}catch(error){saved={};}
+ technologyStates={};
+ worldPolities1500.forEach(p=>{
+  const previous=saved[p.id]&&typeof saved[p.id]==="object"?saved[p.id]:null;
+  const known=new Set(BASE_TECHNOLOGIES);
+  if(previous&&Array.isArray(previous.known)){
+   previous.known.forEach(id=>{if(TECHNOLOGY_BY_ID[id])known.add(id);});
+  }else{
+   const original=String(p.originalName||"").toLowerCase();
+   TECHNOLOGIES.filter(t=>t.sources&&t.sources.some(source=>original.includes(source.toLowerCase())))
+    .forEach(t=>known.add(t.id));
+  }
+  const progress={};
+  if(previous&&previous.progress&&typeof previous.progress==="object"){
+   Object.entries(previous.progress).forEach(([id,value])=>{
+    if(TECHNOLOGY_BY_ID[id]&&!known.has(id)&&Number.isFinite(Number(value)))
+     progress[id]=Math.max(0,Math.min(99,Number(value)));
+   });
+  }
+  technologyStates[p.id]={
+   known:[...known],progress,
+   researchId:previous&&TECHNOLOGY_BY_ID[previous.researchId]&&!known.has(previous.researchId)?previous.researchId:"",
+   log:previous&&Array.isArray(previous.log)?previous.log.filter(x=>typeof x==="string").slice(0,6):[]
+  };
+ });
+ saveTechnologyStates();
+}
+function getAvailableTechnologies(state){
+ if(!state)return [];
+ const known=new Set(state.known);
+ return TECHNOLOGIES.filter(t=>!t.base&&!known.has(t.id)&&t.requires.every(id=>known.has(id)));
+}
+function addTechnologyProgress(polityId,techId,amount,sourceLabel){
+ const state=technologyStates[polityId],tech=TECHNOLOGY_BY_ID[techId];
+ if(!state||!tech||tech.base||state.known.includes(techId))return false;
+ const known=new Set(state.known);
+ const before=Number(state.progress[techId])||0;
+ const after=Math.min(100,before+Math.max(0,amount));
+ state.progress[techId]=after;
+ if(after>=100&&tech.requires.every(id=>known.has(id))){
+  state.known.push(techId);delete state.progress[techId];
+  if(state.researchId===techId)state.researchId="";
+  state.log.unshift(yearLabel()+"年："+tech.name+"を獲得（"+sourceLabel+"）");
+  state.log=state.log.slice(0,6);return true;
+ }
+ if(after>=100)state.progress[techId]=99;
+ return false;
+}
+function polityAtTradePoint(coord,polities){
+ const found=polities.find(p=>p.geometry&&d3.geoContains(p.geometry,coord));
+ if(found)return found;
+ let nearest=null,best=Infinity;
+ for(const p of polities){
+  if(!Number.isFinite(p.labelLon)||!Number.isFinite(p.labelLat))continue;
+  const distance=d3.geoDistance(coord,[p.labelLon,p.labelLat]);
+  if(distance<best){best=distance;nearest=p;}
+ }
+ return best<.09?nearest:null;
+}
+function buildTradePartnerGraph(){
+ const polities=worldPolities1500.filter(p=>p.geometry);
+ const routes=[...tradeNetworks,...customTradeRoutes];
+ const edges=new Map();
+ routes.forEach(route=>{
+  if(!Array.isArray(route.points)||route.points.length<2)return;
+  const weight=(route.confidence==="high"?1:route.confidence==="medium"?.72:.52)*
+   (route.mode==="sea"?1.08:1);
+  let previous="";
+  route.points.forEach(coord=>{
+   if(!Array.isArray(coord)||coord.length<2)return;
+   const polity=polityAtTradePoint(coord,polities);
+   if(!polity)return;
+   if(previous&&previous!==polity.id){
+    const ids=[previous,polity.id].sort(),key=ids.join("|");
+    edges.set(key,Math.min(2.5,(edges.get(key)||0)+weight));
+   }
+   previous=polity.id;
+  });
+ });
+ tradePartnerGraph=[...edges.entries()].map(([key,strength])=>{
+  const [a,b]=key.split("|");return {a,b,strength};
+ });
+}
+function chooseAITechnology(p,state,simulationYear){
+ const candidates=getAvailableTechnologies(state);
+ if(!candidates.length)return "";
+ const seed=aiStates[p.id]?.seed||aiHash(p.id);
+ return candidates.slice().sort((a,b)=>{
+  const pa=Number(state.progress[a.id])||0,pb=Number(state.progress[b.id])||0;
+  return (pb+aiRand(seed+simulationYear,b.id.length)*18)-
+   (pa+aiRand(seed+simulationYear,a.id.length)*18);
+ })[0].id;
+}
+function advanceTechnologyDecade(simulationYear){
+ if(!Object.keys(technologyStates).length)return;
+ tradePartnerGraph.forEach(edge=>{
+  const a=technologyStates[edge.a],b=technologyStates[edge.b];
+  if(!a||!b)return;
+  a.known.forEach(id=>{
+   const tech=TECHNOLOGY_BY_ID[id];
+   if(!tech||tech.base||b.known.includes(id))return;
+   const gain=100*.06*tech.spread*edge.strength*(1-tech.secrecy)*(1-tech.difficulty*.35);
+   addTechnologyProgress(edge.b,id,gain,"交易による流入");
+  });
+  b.known.forEach(id=>{
+   const tech=TECHNOLOGY_BY_ID[id];
+   if(!tech||tech.base||a.known.includes(id))return;
+   const gain=100*.06*tech.spread*edge.strength*(1-tech.secrecy)*(1-tech.difficulty*.35);
+   addTechnologyProgress(edge.a,id,gain,"交易による流入");
+  });
+ });
+ if(aiEnabled){
+  worldPolities1500.forEach(p=>{
+   if(p.id===playerNationId)return;
+   const state=technologyStates[p.id];if(!state)return;
+   if(!state.researchId||state.known.includes(state.researchId))
+    state.researchId=chooseAITechnology(p,state,simulationYear);
+   const tech=TECHNOLOGY_BY_ID[state.researchId];if(!tech)return;
+   const level=aiStates[p.id]?.stats?.technology||25;
+   addTechnologyProgress(p.id,tech.id,4+level*.075,"自国研究");
+  });
+ }
+ if(gameMode==="nation"&&playerNationId){
+  const state=technologyStates[playerNationId];
+  if(state&&state.researchId&&!state.known.includes(state.researchId)){
+   const level=aiStates[playerNationId]?.stats?.technology||35;
+   addTechnologyProgress(playerNationId,state.researchId,5+level*.065,"自国研究");
+  }
+ }
+ saveTechnologyStates();
+}
+function renderTechnologyPanel(){
+ const info=document.getElementById("technologyNationInfo");
+ const select=document.getElementById("technologyResearchSelect");
+ const button=document.getElementById("startTechnologyResearch");
+ if(!info||!select||!button)return;
+ const nation=selectedPolity||(playerNationId?getPolityById(playerNationId):null);
+ if(!nation||!technologyStates[nation.id]){
+  info.textContent="政治地図から国家を選択してください。";
+  select.innerHTML="<option value=\"\">国家未選択</option>";
+  select.disabled=true;button.disabled=true;
+  document.getElementById("technologyResearchStatus").textContent="";
+  document.getElementById("technologyTradeInfo").textContent="";
+  document.getElementById("technologyKnownList").textContent="";
+  document.getElementById("technologyLog").textContent="";return;
+ }
+ const state=technologyStates[nation.id],isPlayer=nation.id===playerNationId&&gameMode==="nation";
+ const available=getAvailableTechnologies(state);
+ const partners=tradePartnerGraph.reduce((n,e)=>n+(e.a===nation.id||e.b===nation.id?1:0),0);
+ info.textContent=nation.name+" · 獲得技術 "+state.known.length+"件";
+ select.innerHTML=available.length
+  ?available.map(t=>"<option value=\""+t.id+"\">"+t.category+"："+t.name+"（進捗 "+Math.floor(state.progress[t.id]||0)+"%）</option>").join("")
+  :"<option value=\"\">現在研究可能な技術はありません</option>";
+ if(state.researchId&&available.some(t=>t.id===state.researchId))select.value=state.researchId;
+ select.disabled=!isPlayer||!available.length;
+ button.disabled=!isPlayer||!available.length;
+ button.textContent=isPlayer?"この技術を研究する":"操作国に設定すると研究できます";
+ const current=TECHNOLOGY_BY_ID[state.researchId];
+ document.getElementById("technologyResearchStatus").textContent=current
+  ?"研究中："+current.name+"（"+Math.floor(state.progress[current.id]||0)+"%）":"研究中の技術：なし";
+ document.getElementById("technologyTradeInfo").textContent=
+  "接続する交易相手："+partners+"か国・関係\n交易による技術流入は10年ごとに反映";
+ document.getElementById("technologyKnownList").textContent="獲得済み："+state.known.map(id=>TECHNOLOGY_BY_ID[id]?.name).filter(Boolean).join("、");
+ document.getElementById("technologyLog").textContent=state.log.length?"最近の技術発展：\n"+state.log.join("\n"):"技術発展の記録はまだありません。";
+}
+document.getElementById("startTechnologyResearch").addEventListener("click",()=>{
+ if(gameMode!=="nation"||!playerNationId)return;
+ const state=technologyStates[playerNationId],techId=document.getElementById("technologyResearchSelect").value;
+ if(!state||!TECHNOLOGY_BY_ID[techId]||state.known.includes(techId))return;
+ if(!getAvailableTechnologies(state).some(t=>t.id===techId))return;
+ state.researchId=techId;saveTechnologyStates();renderTechnologyPanel();
+ document.getElementById("status").textContent="研究対象を「"+TECHNOLOGY_BY_ID[techId].name+"」に設定しました。";
+});
 
 // ==========================================
 // 8. TRADE NETWORKS
@@ -4060,6 +4281,7 @@ function renderNationManagementPanel(){
   button.disabled=true;
   button.textContent="この国家を操作する";
  }
+ renderTechnologyPanel();
 }
 document.querySelectorAll("[data-game-mode]").forEach(button=>{
  button.addEventListener("click",()=>{
@@ -4573,6 +4795,7 @@ function onGameDecade(yearBoundary){
   advancePopulationDecade(yearBoundary);
   if(populationEnabled)renderPopulationRaster().catch(error=>console.error("Population simulation render failed:",error));
  }
+ if(yearBoundary>1500)advanceTechnologyDecade(yearBoundary);
  updateGameModeUI();
 }
 function advanceOneGameDay(){
