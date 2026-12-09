@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>WORLD DOMINION 1.1.94</title>
+<title>WORLD DOMINION 1.1.95</title>
 
 <link rel="preconnect" href="https://cdn.jsdelivr.net" crossorigin>
 <link rel="preload" as="fetch" href="https://cdn.jsdelivr.net/npm/world-atlas@2/countries-110m.json" crossorigin>
@@ -307,7 +307,7 @@ footer{
 <header>
  <div class="brand">WORLD <span>DOMINION</span></div>
  <div style="font-size:12px;color:var(--muted)">
-  Prototype 1.1.94 · World in 1500
+  Prototype 1.1.95 · World in 1500
  </div>
  <div id="date">1500年</div>
 </header>
@@ -658,6 +658,7 @@ const demGroup=mapGroup.append("g")
 let landTravelCostReady=false;
 let landTravelRasterRenderToken=0;
 let landTravelRouteScores=null,landTravelRouteValid=null,landTravelWaterPenalty=null,landTravelTerrainClass=null,landTravelSlope=null;
+let landTravelBasePenalty=null,landTravelClimatePenalty=null;
 let landTravelRoadLevel=null,landTravelRoadWheelAccess=null;
 let customTradeRoutes=[];
 try{customTradeRoutes=JSON.parse(localStorage.getItem('world-dominion-custom-trade-routes-v1')||'[]');if(!Array.isArray(customTradeRoutes))customTradeRoutes=[];}catch(error){customTradeRoutes=[];}
@@ -716,7 +717,7 @@ const GBLU_KEY="gblu-png";
 const GBLU_ANALYSIS_KEY="gblu-analysis-0.1deg-u8",GBLU_ANALYSIS_META_KEY="gblu-analysis-meta";
 const GBLU_ANALYSIS_META={format:"GBLU-analysis-v1",width:3600,height:1700,resolution:0.1,source:"GBLU-v1.1"};
 const LAND_TRAVEL_CACHE_KEY="land-travel-cache-v1";
-const LAND_TRAVEL_CACHE_FORMAT="land-travel-1.1.90-v1";
+const LAND_TRAVEL_CACHE_FORMAT="land-travel-1.1.95-separated-v1";
 const CLIMATE_TEMP_KEY="climate-temp-png";
 const CLIMATE_PRECIP_KEY="climate-precip-png";
 const CLIMATE_MONTHLY_META_KEY="climate-monthly-meta";
@@ -2107,17 +2108,17 @@ function renderHistoricalRoads(){
 window.addPlayerRoadSegment=(name,points,level,wheelAccess=50,infrastructure={})=>savePlayerRoadSegment(name,points,level,wheelAccess,infrastructure);
 async function loadLandTravelCostCache(){
  const entry=await getClimateBlob(LAND_TRAVEL_CACHE_KEY);
- const length=3600*1700,total=length*5;
+ const length=3600*1700,total=length*7;
  if(!entry||entry.format!==LAND_TRAVEL_CACHE_FORMAT||entry.width!==3600||entry.height!==1700||
     !(entry.buffer instanceof ArrayBuffer)||entry.buffer.byteLength!==total)return null;
  const bytes=new Uint8Array(entry.buffer);let offset=0;
  const take=()=>{const view=bytes.subarray(offset,offset+length);offset+=length;return view;};
- return {scores:take(),valid:take(),waterPenaltyGrid:take(),terrainClassGrid:take(),slopeGrid:take()};
+ return {scores:take(),valid:take(),waterPenaltyGrid:take(),terrainClassGrid:take(),slopeGrid:take(),basePenaltyGrid:take(),climatePenaltyGrid:take()};
 }
 async function saveLandTravelCostCache(arrays){
- const length=3600*1700,buffer=new ArrayBuffer(length*5),bytes=new Uint8Array(buffer);
+ const length=3600*1700,buffer=new ArrayBuffer(length*7),bytes=new Uint8Array(buffer);
  let offset=0;
- for(const array of [arrays.scores,arrays.valid,arrays.waterPenaltyGrid,arrays.terrainClassGrid,arrays.slopeGrid]){
+ for(const array of [arrays.scores,arrays.valid,arrays.waterPenaltyGrid,arrays.terrainClassGrid,arrays.slopeGrid,arrays.basePenaltyGrid,arrays.climatePenaltyGrid]){
   if(!(array instanceof Uint8Array)||array.length!==length)throw new Error("通行コストキャッシュの配列サイズが不正です");
   bytes.set(array,offset);offset+=length;
  }
@@ -2161,10 +2162,10 @@ async function calculateLandTravelCost(){
   button.disabled=true;button.textContent="🧭 総合通行コストを計算中…";
   try{
    const gridW=3600,gridH=1700,gridSize=gridW*gridH;
-   let scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid;
+   let scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid,basePenaltyGrid,climatePenaltyGrid;
    const cachedTravel=await loadLandTravelCostCache();
    if(cachedTravel){
-    ({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid}=cachedTravel);
+    ({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid,basePenaltyGrid,climatePenaltyGrid}=cachedTravel);
     document.getElementById("status").textContent="保存済みの陸上通行コストを復元しています…";
    }else{
    await prepareAgricultureInputs();
@@ -2283,7 +2284,7 @@ async function calculateLandTravelCost(){
    // 河川を陸上移動の直接ボーナスにはしない。
    // 河川ラスターは上のwaterDistanceの水源としてのみ使い、乾燥度に応じた補給負担の軽減へ反映する。
    // 河岸そのものの通行障害は、標高・傾斜・湿地・過湿の各レイヤーで別に評価する。
-   scores=new Uint8Array(gridSize);valid=new Uint8Array(gridSize);waterPenaltyGrid=new Uint8Array(gridSize);terrainClassGrid=new Uint8Array(gridSize);slopeGrid=new Uint8Array(gridSize);
+   scores=new Uint8Array(gridSize);valid=new Uint8Array(gridSize);waterPenaltyGrid=new Uint8Array(gridSize);terrainClassGrid=new Uint8Array(gridSize);slopeGrid=new Uint8Array(gridSize);basePenaltyGrid=new Uint8Array(gridSize);climatePenaltyGrid=new Uint8Array(gridSize);
    // 砂漠・密林・湿潤な植生帯は、低地でも移動摩擦が大きい。
    const vegetationPenalty=[60,45,30,5,15,10,5,18,18,14,30,40,35,58,92,50,70,38];
    const sampleElevation=(sx,sy)=>{
@@ -2354,7 +2355,11 @@ async function calculateLandTravelCost(){
      let wetlandFriction=0;
      if(wetlandPixels){const wetlandCode=wetlandPixels[gi],wc=wetlandCode&255,wf=wetlandCode>>>8;if(wc>0&&wf>0){const cf=wc===4?72:wc===5?88:wc===8?92:wc===28?96:wc===33?22:wc<=3?100:wc===7||wc===32?48:wc>=22&&wc<=27?82:55;wetlandFriction=cf*Math.min(1,wf/100);}}
      // 地形30%、気候28%、植生25%、過湿9%、湿地8%。平均値をそのまま減点し、二重増幅を避ける。
-     const weightedPenalty=reliefPenalty*.30+climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09+wetlandFriction*.08;
+     const basePenalty=reliefPenalty*.30+wetlandFriction*.08;
+     const climatePenaltyTotal=climatePenalty*.28+vegetationFriction*.25+wetnessPenalty*.09;
+     basePenaltyGrid[index]=Math.max(0,Math.min(100,Math.round(basePenalty)));
+     climatePenaltyGrid[index]=Math.max(0,Math.min(100,Math.round(climatePenaltyTotal)));
+     const weightedPenalty=basePenalty+climatePenaltyTotal;
      const totalPenalty=Math.min(100,Math.max(0,weightedPenalty));
      // 乾燥地は存在だけで通行困難にしない。水場からの距離＝補給の空白が長いほど負担を増やす。
      const dryness=annualRain<=100?1:annualRain<=250?.96:annualRain<=500?.82:annualRain<=800?.55:annualRain<=1200?.22:0;
@@ -2376,10 +2381,10 @@ async function calculateLandTravelCost(){
      valid[index]=1;
     }
    }
-   try{await saveLandTravelCostCache({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid});}
+   try{await saveLandTravelCostCache({scores,valid,waterPenaltyGrid,terrainClassGrid,slopeGrid,basePenaltyGrid,climatePenaltyGrid});}
    catch(cacheError){console.warn("陸上通行コストのキャッシュ保存をスキップしました:",cacheError);}
    }
-   landTravelRouteScores=scores;landTravelRouteValid=valid;landTravelWaterPenalty=waterPenaltyGrid;landTravelTerrainClass=terrainClassGrid;landTravelSlope=slopeGrid;
+   landTravelRouteScores=scores;landTravelRouteValid=valid;landTravelWaterPenalty=waterPenaltyGrid;landTravelTerrainClass=terrainClassGrid;landTravelSlope=slopeGrid;landTravelBasePenalty=basePenaltyGrid;landTravelClimatePenalty=climatePenaltyGrid;
    rebuildLandTravelRoadGrid();await renderLandTravelCostRaster();
    landTravelCostReady=true;mapboxElement.classList.add("land-travel-cost-mode");
    button.textContent="🧭 陸上通行コスト：ON";button.classList.add("active");
