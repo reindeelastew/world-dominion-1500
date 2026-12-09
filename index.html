@@ -3333,18 +3333,23 @@ function chooseAITechnology(p,state,simulationYear){
 }
 function advanceTechnologyDecade(simulationYear){
  if(!Object.keys(technologyStates).length)return;
+ // その年代の開始時点で保有していた技術だけを交換対象にする。
+ // 受け取った技術が同じ年代に別の交易路へ連鎖することを防ぐ。
+ const knownSnapshot={};
+ Object.entries(technologyStates).forEach(([id,state])=>{knownSnapshot[id]=new Set(state.known);});
  tradePartnerGraph.forEach(edge=>{
   const a=technologyStates[edge.a],b=technologyStates[edge.b];
-  if(!a||!b)return;
-  a.known.forEach(id=>{
+  const aKnown=knownSnapshot[edge.a],bKnown=knownSnapshot[edge.b];
+  if(!a||!b||!aKnown||!bKnown)return;
+  aKnown.forEach(id=>{
    const tech=TECHNOLOGY_BY_ID[id];
-   if(!tech||tech.base||b.known.includes(id))return;
+   if(!tech||tech.base||bKnown.has(id))return;
    const gain=100*.06*tech.spread*edge.strength*(1-tech.secrecy)*(1-tech.difficulty*.35);
    addTechnologyProgress(edge.b,id,gain,"交易による流入");
   });
-  b.known.forEach(id=>{
+  bKnown.forEach(id=>{
    const tech=TECHNOLOGY_BY_ID[id];
-   if(!tech||tech.base||a.known.includes(id))return;
+   if(!tech||tech.base||aKnown.has(id))return;
    const gain=100*.06*tech.spread*edge.strength*(1-tech.secrecy)*(1-tech.difficulty*.35);
    addTechnologyProgress(edge.a,id,gain,"交易による流入");
   });
@@ -4091,6 +4096,7 @@ document.getElementById("tradeRouteSave").addEventListener("click",()=>{
  customTradeRoutes.push(saved);
  try{localStorage.setItem("world-dominion-custom-trade-routes-v1",JSON.stringify(customTradeRoutes));}
  catch(error){document.getElementById("tradeRouteResult").textContent="保存できませんでした。端末の保存容量を確認してください。";return;}
+ buildTradePartnerGraph();
  tradeRoutePreview=null;document.getElementById("tradeRouteSave").disabled=true;
  document.getElementById("tradeRouteStep").textContent="交易路を保存しました。";
  document.getElementById("tradeRouteResult").textContent="保存済み交易路："+saved.name+"\n積載量目安：1"+saved.carrierLabel+"あたり約"+saved.cargoCapacityKgPerCarrier+"kg（指数 "+saved.cargoCapacityIndex+"）\n距離："+Math.round(saved.points.reduce((sum,p,i,a)=>i?sum+Math.hypot((p[0]-a[i-1][0])*80,(p[1]-a[i-1][1])*111):0,0)).toLocaleString("ja-JP")+" km";
